@@ -319,3 +319,45 @@ async def test_a_given_title_is_kept_and_lectures_list_newest_first(authed, tmp_
     detail = (await authed.get(f"/api/lectures/{ids[0]}")).json()
     assert detail["title"] == "first" and detail["language"] == "de"
     assert [l["title"] for l in (await authed.get(f"/api/courses/{course['id']}/lectures")).json()] == ["second", "first"]
+
+
+async def test_migration_0008_fixes_english_lectures_marked_german(authed, tmp_path, deferred, monkeypatch, lecture_id):
+    import asyncio
+
+    from alembic.config import Config
+    from sqlalchemy import update
+
+    from alembic import command
+    from app.models import Unit
+    from app.services import stub
+
+    german_transcript = stub.transcript
+    await run_original(lecture_id)  # a German lecture: must keep its translation
+
+    def english(path):
+        data = german_transcript(path)
+        sentence = "so we have the class and this is what it does for the exam".split()
+        for i, w in enumerate(data["words"]):
+            w["word"] = sentence[i % len(sentence)] + ("." if w["word"].endswith(".") else "")
+        data["language"] = "english"
+        return data
+
+    monkeypatch.setattr(stub, "transcript", english)
+    course = (await authed.post("/api/courses", json={"name": "Vis"})).json()
+    files = [("files", ("vis.mp3", make_audio(tmp_path / "v.mp3", 40).read_bytes(), "audio/mpeg"))]
+    eng = uuid.UUID((await authed.post("/api/lectures", data={"course_id": course["id"]}, files=files)).json()["id"])
+    await run_original(eng)
+    async with SessionLocal() as db:  # the state 0005 left behind: German, with English-to-English "translations"
+        await db.execute(update(Lecture).where(Lecture.id == eng).values(language="de"))
+        await db.execute(update(Unit).where(Unit.lecture_id == eng).values(text_en="[EN] same"))
+        await db.commit()
+
+    cfg = Config("alembic.ini")
+    await asyncio.to_thread(command.downgrade, cfg, "0007")
+    await asyncio.to_thread(command.upgrade, cfg, "head")
+
+    english_detail = (await authed.get(f"/api/lectures/{eng}")).json()
+    assert english_detail["language"] == "en"
+    assert all(s["text_translated"] is None for s in english_detail["transcript_segments"])
+    german_detail = (await authed.get(f"/api/lectures/{lecture_id}")).json()
+    assert german_detail["language"] == "de" and german_detail["transcript_segments"][0]["text_translated"].startswith("[EN]")
