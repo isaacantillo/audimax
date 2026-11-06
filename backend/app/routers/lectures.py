@@ -80,7 +80,7 @@ async def import_lecture(
     """Make a lecture from a link instead of a file. The server downloads the stream (audio only) in the background."""
     await owned_course(db, course_id, user)
     try:
-        url = await asyncio.to_thread(stream.check_url, url)
+        url = await asyncio.to_thread(stream.check_link, url)
     except stream.BadLink as exc:
         raise HTTPException(422, str(exc)) from exc
     lecture = Lecture(course_id=course_id, title=title.strip() or f"Lecture {datetime.date.today():%d.%m.%Y}", title_auto=not title.strip(), status="downloading")

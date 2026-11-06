@@ -4,6 +4,7 @@ import { useState } from 'react'
 
 import { deleteCourseMutation, getCourseOptions, listLecturesOptions } from '@/client/@tanstack/react-query.gen'
 import { ConfirmButton } from '@/components/confirm-button'
+import { LinkHelp } from '@/components/link-help'
 import { StatusBadge } from '@/components/status-badge'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -123,10 +124,12 @@ function CoursePage() {
               fromLink.mutate()
             }}
           >
-            <h2 className="font-semibold">Import from a link</h2>
+            <h2 className="flex items-center gap-2 font-semibold">
+              Import from a link <LinkHelp />
+            </h2>
             <Input placeholder="Title (optional: written from the content)" value={linkTitle} onChange={(e) => setLinkTitle(e.target.value)} />
             <Input type="url" placeholder="https://…/playlist.m3u8" value={url} onChange={(e) => setUrl(e.target.value)} />
-            <p className="text-xs text-muted-foreground">A stream (.m3u8, e.g. from u:stream) or a direct video/audio link. Only the audio is downloaded.</p>
+            <p className="text-xs text-muted-foreground">The stream link (.m3u8, e.g. from u:stream) or a direct video/audio link, not the Moodle page. Only the audio is downloaded.</p>
             {fromLink.isError && <p className="text-sm text-destructive">{fromLink.error.message}</p>}
             <Button type="submit" className="mt-auto self-start" disabled={!url.trim() || fromLink.isPending}>
               {fromLink.isPending ? 'Importing…' : 'Import'}

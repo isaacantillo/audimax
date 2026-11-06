@@ -215,7 +215,7 @@ async def test_transcript_download_requires_login(client, lecture_id):
 async def test_import_from_a_link_downloads_then_runs_the_normal_pipeline(authed, deferred, tmp_path, monkeypatch):
     from app.services import stream
 
-    monkeypatch.setattr(stream, "check_url", lambda url: url)
+    monkeypatch.setattr(stream, "check_link", lambda url: url)
     fetched = []
 
     def fake_download(url, dest):
@@ -254,7 +254,7 @@ async def test_import_rejects_bad_links(authed, deferred):
 async def test_a_failed_download_marks_the_lecture_failed(authed, deferred, monkeypatch):
     from app.services import stream
 
-    monkeypatch.setattr(stream, "check_url", lambda url: url)
+    monkeypatch.setattr(stream, "check_link", lambda url: url)
 
     def boom(url, dest):
         raise RuntimeError("could not download the stream: 404 Not Found")
@@ -361,3 +361,60 @@ async def test_migration_0008_fixes_english_lectures_marked_german(authed, tmp_p
     assert all(s["text_translated"] is None for s in english_detail["transcript_segments"])
     german_detail = (await authed.get(f"/api/lectures/{lecture_id}")).json()
     assert german_detail["language"] == "de" and german_detail["transcript_segments"][0]["text_translated"].startswith("[EN]")
+
+
+def _probe_with(monkeypatch, handler):
+    import httpx
+
+    from app.services import stream
+
+    monkeypatch.setattr(stream, "check_url", lambda url: url)
+    monkeypatch.setattr(stream, "_client", lambda: httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=False))
+    return stream
+
+
+def test_probe_rejects_a_moodle_page_that_redirects_to_a_login(monkeypatch):
+    import httpx
+
+    def handler(request):
+        if request.url.host == "moodle.univie.ac.at":
+            return httpx.Response(303, headers={"location": "https://weblogin.univie.ac.at/idp/profile/SAML2/Redirect/SSO?x=1"})
+        return httpx.Response(200, headers={"content-type": "text/html;charset=utf-8"}, text="<!DOCTYPE html><html>login</html>")
+
+    stream = _probe_with(monkeypatch, handler)
+    with pytest.raises(stream.BadLink, match="web page \\(it asks for a login\\), not a video stream"):
+        stream.probe("https://moodle.univie.ac.at/mod/streamlti/view.php?id=20067688")
+
+
+def test_probe_accepts_playlists_and_media_and_names_other_failures(monkeypatch):
+    import httpx
+
+    responses = {
+        "/playlist.m3u8": httpx.Response(200, headers={"content-type": "application/vnd.apple.mpegurl"}, text="#EXTM3U\n#EXT-X-VERSION:3\n"),
+        "/odd-type.m3u8": httpx.Response(200, headers={"content-type": "text/plain"}, text="  #EXTM3U\n"),
+        "/talk.mp4": httpx.Response(200, headers={"content-type": "video/mp4"}, content=b"\x00\x00\x00\x18ftypmp42"),
+        "/private": httpx.Response(403),
+        "/gone": httpx.Response(404),
+        "/page": httpx.Response(200, headers={"content-type": "application/octet-stream"}, text="<html><body>hi</body></html>"),
+        "/loop": httpx.Response(302, headers={"location": "/loop"}),
+    }
+    stream = _probe_with(monkeypatch, lambda request: responses[request.url.path])
+    for ok in ("/playlist.m3u8", "/odd-type.m3u8", "/talk.mp4"):
+        stream.probe("https://vod.example.org" + ok)
+    for path, message in (("/private", "needs a login"), ("/gone", "404"), ("/page", "web page, not a video stream"), ("/loop", "too many")):
+        with pytest.raises(stream.BadLink, match=message):
+            stream.probe("https://vod.example.org" + path)
+
+
+def test_redirects_into_a_private_network_are_refused(monkeypatch):
+    import httpx
+
+    from app.services import stream
+
+    monkeypatch.setattr(stream, "_client", lambda: httpx.Client(
+        transport=httpx.MockTransport(lambda r: httpx.Response(302, headers={"location": "http://127.0.0.1:8000/x.m3u8"})),
+        follow_redirects=False,
+    ))
+    monkeypatch.setattr(stream.socket, "getaddrinfo", lambda host, port: [(None, None, None, None, (host if host[0].isdigit() else "93.184.215.14", port))])
+    with pytest.raises(stream.BadLink, match="private network"):
+        stream.check_link("https://cdn.example.org/playlist.m3u8")
