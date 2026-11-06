@@ -5,30 +5,6 @@ export type ClientOptions = {
 };
 
 /**
- * ApiTokenRequest
- */
-export type ApiTokenRequest = {
-    /**
-     * Name
-     */
-    name: string;
-};
-
-/**
- * ApiTokenResponse
- */
-export type ApiTokenResponse = {
-    /**
-     * Name
-     */
-    name: string;
-    /**
-     * Token
-     */
-    token: string;
-};
-
-/**
  * Body_create_lecture
  */
 export type BodyCreateLecture = {
@@ -44,6 +20,26 @@ export type BodyCreateLecture = {
      * Files
      */
     files: Array<Blob | File>;
+};
+
+/**
+ * Body_import_lecture
+ */
+export type BodyImportLecture = {
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Url
+     *
+     * An HLS playlist (.m3u8) or a direct video/audio link
+     */
+    url: string;
+    /**
+     * Title
+     */
+    title?: string;
 };
 
 /**
@@ -84,74 +80,6 @@ export type CourseSummary = {
      * Has Active Jobs
      */
     has_active_jobs: boolean;
-};
-
-/**
- * EnglishChunk
- */
-export type EnglishChunk = {
-    /**
-     * N
-     */
-    n: number;
-    /**
-     * Title
-     */
-    title: string;
-    /**
-     * Status
-     */
-    status: string;
-    /**
-     * Verified
-     */
-    verified: boolean;
-    /**
-     * Attempts
-     */
-    attempts: number;
-    /**
-     * Paragraphs
-     */
-    paragraphs: Array<EnglishParagraph>;
-};
-
-/**
- * EnglishLecture
- *
- * The re-performed lecture as text, paragraph by paragraph, each linked to its place in the original.
- */
-export type EnglishLecture = {
-    /**
-     * Chunks
-     */
-    chunks: Array<EnglishChunk>;
-};
-
-/**
- * EnglishParagraph
- */
-export type EnglishParagraph = {
-    /**
-     * Id
-     */
-    id: string;
-    /**
-     * Text
-     */
-    text: string;
-    /**
-     * Source Start
-     */
-    source_start: number;
-    /**
-     * Source Part
-     */
-    source_part: number;
-    /**
-     * Source Part Start
-     */
-    source_part_start: number;
 };
 
 /**
@@ -251,10 +179,10 @@ export type LecturePart = {
 /**
  * LectureStatus
  *
- * Original lecture: uploaded -> transcribing -> transcribed -> translating -> summarizing -> ready.
- * English version (optional, on top of ready): chunking -> scripting -> english_ready. `failed` can follow any of them.
+ * Original lecture: [downloading ->] uploaded -> transcribing -> transcribed -> translating -> summarizing -> ready.
+ * `failed` can follow any of them.
  */
-export type LectureStatus = 'uploaded' | 'transcribing' | 'transcribed' | 'translating' | 'summarizing' | 'ready' | 'chunking' | 'scripting' | 'english_ready' | 'failed';
+export type LectureStatus = 'downloading' | 'uploaded' | 'transcribing' | 'transcribed' | 'translating' | 'summarizing' | 'ready' | 'failed';
 
 /**
  * LectureSummary
@@ -282,9 +210,9 @@ export type LectureSummary = {
      */
     date: string | null;
     /**
-     * Has English
+     * Language
      */
-    has_english: boolean;
+    language: string | null;
 };
 
 /**
@@ -332,17 +260,9 @@ export type SearchHit = {
      */
     course_id: string;
     /**
-     * Kind
-     */
-    kind: 'transcript' | 'english';
-    /**
      * Start
      */
     start: number;
-    /**
-     * Paragraph Id
-     */
-    paragraph_id: string | null;
     /**
      * Text
      */
@@ -374,7 +294,7 @@ export type SearchResponse = {
 /**
  * SessionOut
  *
- * A signed-in browser or an API token, and where it is used from.
+ * A signed-in browser, and where it is used from.
  */
 export type SessionOut = {
     /**
@@ -385,14 +305,6 @@ export type SessionOut = {
      * Username
      */
     username: string;
-    /**
-     * Kind
-     */
-    kind: string;
-    /**
-     * Name
-     */
-    name: string | null;
     /**
      * Device
      */
@@ -441,6 +353,10 @@ export type TranscriptDetails = {
      */
     error: string | null;
     /**
+     * Language
+     */
+    language: string | null;
+    /**
      * Audio Url
      */
     audio_url: string;
@@ -456,7 +372,6 @@ export type TranscriptDetails = {
      * Transcript Segments
      */
     transcript_segments: Array<TranscriptSegment>;
-    english: EnglishLecture | null;
 };
 
 /**
@@ -657,31 +572,6 @@ export type RevokeSessionResponses = {
 
 export type RevokeSessionResponse = RevokeSessionResponses[keyof RevokeSessionResponses];
 
-export type CreateApiTokenData = {
-    body: ApiTokenRequest;
-    path?: never;
-    query?: never;
-    url: '/api/auth/tokens';
-};
-
-export type CreateApiTokenErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type CreateApiTokenError = CreateApiTokenErrors[keyof CreateApiTokenErrors];
-
-export type CreateApiTokenResponses = {
-    /**
-     * Successful Response
-     */
-    200: ApiTokenResponse;
-};
-
-export type CreateApiTokenResponse = CreateApiTokenResponses[keyof CreateApiTokenResponses];
-
 export type ListCoursesData = {
     body?: never;
     path?: never;
@@ -842,6 +732,31 @@ export type CreateLectureResponses = {
 
 export type CreateLectureResponse = CreateLectureResponses[keyof CreateLectureResponses];
 
+export type ImportLectureData = {
+    body: BodyImportLecture;
+    path?: never;
+    query?: never;
+    url: '/api/lectures/import';
+};
+
+export type ImportLectureErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ImportLectureError = ImportLectureErrors[keyof ImportLectureErrors];
+
+export type ImportLectureResponses = {
+    /**
+     * Successful Response
+     */
+    201: Lecture;
+};
+
+export type ImportLectureResponse = ImportLectureResponses[keyof ImportLectureResponses];
+
 export type DeleteLectureData = {
     body?: never;
     path: {
@@ -972,66 +887,6 @@ export type GetSummaryResponses = {
 };
 
 export type GetSummaryResponse = GetSummaryResponses[keyof GetSummaryResponses];
-
-export type CreateEnglishData = {
-    body?: never;
-    path: {
-        /**
-         * Lecture Id
-         */
-        lecture_id: string;
-    };
-    query?: never;
-    url: '/api/lectures/{lecture_id}/english';
-};
-
-export type CreateEnglishErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type CreateEnglishError = CreateEnglishErrors[keyof CreateEnglishErrors];
-
-export type CreateEnglishResponses = {
-    /**
-     * Successful Response
-     */
-    202: unknown;
-};
-
-export type RerunChunkData = {
-    body?: never;
-    path: {
-        /**
-         * Lecture Id
-         */
-        lecture_id: string;
-        /**
-         * N
-         */
-        n: number;
-    };
-    query?: never;
-    url: '/api/lectures/{lecture_id}/english/chunks/{n}/rerun';
-};
-
-export type RerunChunkErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type RerunChunkError = RerunChunkErrors[keyof RerunChunkErrors];
-
-export type RerunChunkResponses = {
-    /**
-     * Successful Response
-     */
-    202: unknown;
-};
 
 export type ListJobsData = {
     body?: never;

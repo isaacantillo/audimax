@@ -68,7 +68,9 @@ async def retry_job(job_id: int, user: User = Depends(current_user), db: AsyncSe
         await owned_lecture(db, uuid.UUID(args["lecture_id"]), user)
     elif not user.is_admin:
         raise HTTPException(404, "Job not found")
-    task = task_queue.tasks[row["task_name"]]
+    task = task_queue.tasks.get(row["task_name"])
+    if task is None:
+        raise HTTPException(409, "This kind of job no longer exists.")
     lock = args.get("lecture_id")
     await (task.configure(lock=lock) if lock else task).defer_async(**args)
     return {"status": "queued"}

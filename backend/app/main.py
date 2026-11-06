@@ -47,7 +47,7 @@ def health() -> dict[str, str]:
 
 
 api.include_router(auth.router)
-# Everything except /health and /auth/login requires a session cookie or bearer token.
+# Everything except /health and /auth/login requires a session cookie.
 for router in (courses, lectures, jobs, search, media):
     api.include_router(router.router, dependencies=[Depends(current_user)])
 api.include_router(live.router)

@@ -19,7 +19,7 @@ class User(Base):
 
 
 class AuthSession(Base):
-    """Opaque token, stored hashed. `kind` splits browser cookies from long-lived API tokens."""
+    """Opaque token, stored hashed. `kind` is always "browser" now (long-lived API tokens were removed)."""
 
     __tablename__ = "sessions"
 

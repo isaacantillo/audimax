@@ -16,3 +16,11 @@ export function uploadLecture(args: { courseId: string; title: string; files: Fi
   args.files.forEach((f) => form.append('files', f))
   return post<{ id: string; title: string }>('/api/lectures', form)
 }
+
+export function importLecture(args: { courseId: string; title: string; url: string }) {
+  const form = new FormData()
+  form.set('course_id', args.courseId)
+  form.set('title', args.title)
+  form.set('url', args.url)
+  return post<{ id: string; title: string }>('/api/lectures/import', form)
+}

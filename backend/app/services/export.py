@@ -6,9 +6,9 @@ from dataclasses import dataclass
 
 
 class TranscriptVersion(str, enum.Enum):
-    original = "original"  # the German sentences
-    translation = "translation"  # the English translation
-    both = "both"  # each German sentence followed by its translation
+    original = "original"  # the sentences as spoken (German, or English for an English lecture)
+    translation = "translation"  # the English translation (German lectures only)
+    both = "both"  # each German sentence followed by its translation (German lectures only)
 
 
 @dataclass
@@ -32,11 +32,12 @@ def transcript_text(
     lines: list[Line],
     version: TranscriptVersion,
     timestamps: bool = True,
+    language: str = "de",
 ) -> str:
     """`parts`: (filename, offset seconds) per recording. Timestamps are on the lecture timeline, so a
     lecture recorded in several files gets one continuous clock; the header says where each file starts."""
     label = {
-        TranscriptVersion.original: "German original",
+        TranscriptVersion.original: "English original" if language == "en" else "German original",
         TranscriptVersion.translation: "English translation",
         TranscriptVersion.both: "German original with English translation",
     }[version]

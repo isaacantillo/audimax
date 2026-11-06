@@ -43,8 +43,8 @@ async def reset(username: str) -> str:
             sys.exit(f"no user {username!r} (use `add` to create it)")
         password = generate_password()
         user.password_hash = hash_password(password)
-        # Log out every browser; API tokens (the phone upload shortcut) keep working.
-        await db.execute(delete(AuthSession).where(AuthSession.user_id == user.id, AuthSession.kind == "browser"))
+        # Log out every device.
+        await db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
         await db.commit()
     return password
 

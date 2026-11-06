@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
 
 import { listSessionsOptions, revokeSessionMutation } from '@/client/@tanstack/react-query.gen'
-import type { SessionOut } from '@/client/types.gen'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -40,13 +39,11 @@ function Sessions() {
     },
   })
 
-  const label = (s: SessionOut) => (s.kind === 'api' ? `API token “${s.name ?? 'unnamed'}”` : s.device)
-
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-semibold">Sessions</h1>
       <p className="text-sm text-muted-foreground">
-        Every signed-in device and API token, for all users. Log out anything you do not recognise. Locations are approximate, from the IP address.
+        Every signed-in device, for all users. Log out anything you do not recognise. Locations are approximate, from the IP address.
       </p>
       {isPending && <p className="text-muted-foreground">Loading…</p>}
       {sessions && sessions.length > 0 && (
@@ -66,7 +63,7 @@ function Sessions() {
               <TableRow key={s.id}>
                 <TableCell className="font-medium">{s.username}</TableCell>
                 <TableCell>
-                  {label(s)} {s.current && <Badge variant="secondary">this device</Badge>}
+                  {s.device} {s.current && <Badge variant="secondary">this device</Badge>}
                 </TableCell>
                 <TableCell>
                   {s.location ?? 'Unknown'}
@@ -76,7 +73,7 @@ function Sessions() {
                 <TableCell className="text-muted-foreground">{new Date(s.created_at).toLocaleDateString()}</TableCell>
                 <TableCell>
                   <Button size="sm" variant="outline" disabled={revoke.isPending} onClick={() => revoke.mutate({ path: { session_id: s.id } })}>
-                    {s.kind === 'api' ? 'Revoke' : 'Log out'}
+                    Log out
                   </Button>
                 </TableCell>
               </TableRow>

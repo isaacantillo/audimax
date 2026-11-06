@@ -1,39 +1,29 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 
-import {
-  createEnglishMutation,
-  deleteLectureMutation,
-  getLectureOptions,
-  getSummaryOptions,
-  rerunChunkMutation,
-} from '@/client/@tanstack/react-query.gen'
-import type { EnglishChunk, EnglishParagraph, TranscriptDetails } from '@/client/types.gen'
+import { deleteLectureMutation, getLectureOptions, getSummaryOptions } from '@/client/@tanstack/react-query.gen'
+import type { TranscriptDetails } from '@/client/types.gen'
 import { ConfirmButton } from '@/components/confirm-button'
 import { Markdown } from '@/components/markdown'
 import { StatusBadge } from '@/components/status-badge'
 import { Badge } from '@/components/ui/badge'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useOriginalPlayer } from '@/hooks/use-original-player'
-import { activeIndex, fmt, isBusy } from '@/lib/format'
+import { LANGUAGE_LABEL, activeIndex, fmt, isBusy } from '@/lib/format'
 
 const TABS = ['transcript', 'summary'] as const
 type Tab = (typeof TABS)[number]
-type Mode = 'original' | 'english'
 
 export const Route = createFileRoute('/_authed/lectures/$lectureId')({
-  // t: cue the original recording at this second. mode=english shows the English version, p scrolls to
-  // one of its paragraphs ("03.02"); both come from search hits.
-  validateSearch: (s: Record<string, unknown>): { tab?: Tab; t?: number; p?: string; mode?: 'english' } => {
+  // t: cue the recording at this second (from a search hit).
+  validateSearch: (s: Record<string, unknown>): { tab?: Tab; t?: number } => {
     const t = Number(s.t)
     return {
       tab: TABS.find((x) => x === s.tab),
       t: s.t !== undefined && Number.isFinite(t) ? t : undefined,
-      p: typeof s.p === 'string' && /^\d+\.\d+$/.test(s.p) ? s.p : undefined,
-      mode: s.mode === 'english' || s.p ? 'english' : undefined,
     }
   },
   component: LectureView,
@@ -51,7 +41,6 @@ function LectureView() {
 
   const parts = lecture?.parts ?? []
   const original = useOriginalPlayer(parts)
-  const [mode, setMode] = useState<Mode>(search.mode ?? 'original')
 
   // Arrived from a search hit: cue the original recording at that moment (without playing). The seek
   // waits for the audio's metadata if it has not loaded yet.
@@ -74,11 +63,6 @@ function LectureView() {
   if (isPending) return <Skeleton className="h-64" />
   if (!lecture) return <p className="text-destructive">Lecture not found.</p>
 
-  // The English version is text; "hear original" plays the recording at the moment it was based on.
-  function hearOriginal(p: EnglishParagraph) {
-    original.seek(p.source_start)
-  }
-
   return (
     <div className="space-y-4">
       <div className="space-y-2">
@@ -89,6 +73,11 @@ function LectureView() {
           <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold">
             {lecture.title}
             <StatusBadge status={lecture.status} />
+            {lecture.language && (
+              <Badge variant="outline" title={`Spoken in ${LANGUAGE_LABEL[lecture.language] ?? lecture.language}`}>
+                {lecture.language.toUpperCase()}
+              </Badge>
+            )}
           </h1>
           <ConfirmButton label="Delete" question="Delete this lecture and its audio?" variant="destructive" onConfirm={() => remove.mutate({ path: { lecture_id: lectureId } })} />
         </div>
@@ -116,23 +105,8 @@ function LectureView() {
           <TabsTrigger value="summary">Summary</TabsTrigger>
         </TabsList>
         <TabsContent value="transcript" className="space-y-4">
-          <EnglishPanel lecture={lecture} />
-          {lecture.transcript_segments.length > 0 && <DownloadTranscript lectureId={lecture.id} />}
-          {lecture.english && lecture.english.chunks.length > 0 && (
-            <div className="flex gap-1 text-sm">
-              <Button size="sm" variant={mode === 'original' ? 'default' : 'outline'} onClick={() => setMode('original')}>
-                German transcript
-              </Button>
-              <Button size="sm" variant={mode === 'english' ? 'default' : 'outline'} onClick={() => setMode('english')}>
-                English version
-              </Button>
-            </div>
-          )}
-          {mode === 'english' && lecture.english ? (
-            <EnglishScript lecture={lecture} time={original.time} playing={original.playing} focusId={search.p} onHearOriginal={hearOriginal} />
-          ) : (
-            <OriginalTranscript segments={lecture.transcript_segments} time={original.time} playing={original.playing} onSeek={(t) => original.seek(t)} status={lecture.status} />
-          )}
+          {lecture.transcript_segments.length > 0 && <DownloadTranscript lectureId={lecture.id} english={lecture.language === 'en'} />}
+          <OriginalTranscript segments={lecture.transcript_segments} time={original.time} playing={original.playing} onSeek={(t) => original.seek(t)} status={lecture.status} />
         </TabsContent>
         <TabsContent value="summary">
           <Summary lectureId={lectureId} ready={lecture.transcript_segments.length > 0} />
@@ -140,6 +114,15 @@ function LectureView() {
       </Tabs>
     </div>
   )
+}
+
+/** The transcript scrolls in its own box, so following the audio never moves the page. */
+const SCROLL_BOX = 'relative max-h-[65vh] overflow-y-auto overscroll-contain rounded-md border p-2'
+
+/** Center `el` inside `box` (which must be its offset parent: `relative`) without scrolling anything else. */
+function centerIn(box: HTMLElement | null, el: HTMLElement | null | undefined, smooth = true) {
+  if (!box || !el) return
+  box.scrollTo({ top: el.offsetTop - box.clientHeight / 2 + el.offsetHeight / 2, behavior: smooth ? 'smooth' : 'auto' })
 }
 
 function OriginalTranscript({
@@ -157,14 +140,15 @@ function OriginalTranscript({
 }) {
   const active = activeIndex(segments, time)
   const rows = useRef<(HTMLDivElement | null)[]>([])
+  const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (playing && active >= 0) rows.current[active]?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    if (playing && active >= 0) centerIn(box.current, rows.current[active])
   }, [active, playing])
 
   if (segments.length === 0)
     return <p className="text-muted-foreground">{isBusy(status as never) ? 'The transcript appears as soon as processing reaches it…' : 'No transcript.'}</p>
   return (
-    <div className="space-y-2">
+    <div ref={box} className={`${SCROLL_BOX} space-y-2`}>
       {segments.map((s, i) => (
         <div
           key={i}
@@ -184,7 +168,7 @@ function OriginalTranscript({
 }
 
 /** Plain links: the browser sends the session cookie and saves the file the server names. */
-function DownloadTranscript({ lectureId }: { lectureId: string }) {
+function DownloadTranscript({ lectureId, english }: { lectureId: string; english: boolean }) {
   const link = (version: 'original' | 'translation' | 'both', label: string) => (
     <a
       key={version}
@@ -198,124 +182,15 @@ function DownloadTranscript({ lectureId }: { lectureId: string }) {
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <span className="text-muted-foreground">Download as .txt:</span>
-      {link('original', 'German')}
-      {link('translation', 'English translation')}
-      {link('both', 'Both')}
-    </div>
-  )
-}
-
-const STEPS: { status: string; label: string }[] = [
-  { status: 'chunking', label: 'Planning topics and checklists' },
-  { status: 'scripting', label: 'Writing and checking the script' },
-]
-
-function EnglishPanel({ lecture }: { lecture: TranscriptDetails }) {
-  const queryClient = useQueryClient()
-  const create = useMutation({ ...createEnglishMutation(), onSuccess: () => void queryClient.invalidateQueries() })
-  const busyIndex = STEPS.findIndex((s) => s.status === lecture.status)
-
-  if (busyIndex >= 0)
-    return (
-      <div className="rounded-md border p-4">
-        <h2 className="mb-2 font-semibold">Creating the English version…</h2>
-        <ol className="space-y-1 text-sm">
-          {STEPS.map((s, i) => (
-            <li key={s.status} className={i < busyIndex ? 'text-muted-foreground line-through' : i === busyIndex ? 'font-medium animate-pulse' : 'text-muted-foreground'}>
-              {i + 1}. {s.label}
-            </li>
-          ))}
-        </ol>
-      </div>
-    )
-
-  if (!lecture.english && (lecture.status === 'ready' || lecture.status === 'failed') && lecture.transcript_segments.length > 0)
-    return (
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-4">
-        <p className="max-w-xl text-sm">
-          <strong>English version.</strong> Re-tells the lecture in natural English, as a professor would: every explanation, example, tip and exam hint kept,
-          the filler removed, German key terms given once. A text, checked against the German. Uses a few AI calls and takes a minute or two.
-        </p>
-        <ConfirmButton label="Create English version" question="Start it now?" variant="default" disabled={create.isPending} onConfirm={() => create.mutate({ path: { lecture_id: lecture.id } })} />
-      </div>
-    )
-
-  if (lecture.english && lecture.status === 'english_ready')
-    return (
-      <p className="text-sm text-muted-foreground">
-        English version ready: {lecture.english.chunks.reduce((n, c) => n + c.paragraphs.length, 0)} paragraphs in {lecture.english.chunks.filter((c) => c.status === 'done').length} topics. Switch between it and the German transcript below.
-      </p>
-    )
-  return null
-}
-
-function EnglishScript({
-  lecture,
-  time,
-  playing,
-  focusId,
-  onHearOriginal,
-}: {
-  lecture: TranscriptDetails
-  time: number // where the original recording is, so the matching paragraph lights up
-  playing: boolean
-  focusId?: string // arrived from a search hit: scroll to this paragraph
-  onHearOriginal: (p: EnglishParagraph) => void
-}) {
-  const queryClient = useQueryClient()
-  const rerun = useMutation({ ...rerunChunkMutation(), onSuccess: () => void queryClient.invalidateQueries() })
-  const flat = lecture.english!.chunks.flatMap((c) => c.paragraphs)
-  const active = activeIndex(
-    flat.map((p) => ({ start: p.source_start })),
-    time,
-  )
-  const activeId = active >= 0 ? flat[active].id : null
-  const refs = useRef<Record<string, HTMLDivElement | null>>({})
-  useEffect(() => {
-    if (playing && activeId) refs.current[activeId]?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  }, [activeId, playing])
-  const focused = useRef(false)
-  useEffect(() => {
-    if (focusId && !focused.current && refs.current[focusId]) {
-      focused.current = true
-      refs.current[focusId]?.scrollIntoView({ block: 'center' })
-    }
-  }, [focusId, flat.length])
-  const canRerun = lecture.status === 'english_ready' || lecture.status === 'failed'
-
-  return (
-    <div className="space-y-6">
-      {lecture.english!.chunks.map((chunk: EnglishChunk) => (
-        <section key={chunk.n} className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="font-semibold">{chunk.title}</h3>
-            {chunk.status === 'skipped' && <Badge variant="outline">left out: only logistics</Badge>}
-            {chunk.status === 'done' && !chunk.verified && <Badge variant="destructive" title="The check still found a missing or invented item after 3 tries. Rewrite it.">unverified</Badge>}
-            {chunk.status === 'pending' && <Badge className="animate-pulse">rewriting</Badge>}
-            {chunk.status !== 'skipped' && canRerun && (
-              <Button variant="ghost" size="sm" disabled={rerun.isPending} onClick={() => rerun.mutate({ path: { lecture_id: lecture.id, n: chunk.n } })}>
-                Rewrite this part
-              </Button>
-            )}
-          </div>
-          {chunk.paragraphs.map((p) => (
-            <div
-              key={p.id}
-              ref={(el) => {
-                refs.current[p.id] = el
-              }}
-              className={`rounded-md border p-3 ${p.id === activeId ? 'bg-accent' : ''} ${p.id === focusId ? 'ring-2 ring-yellow-400' : ''}`}
-            >
-              <p className="leading-relaxed">{p.text}</p>
-              <div className="mt-2 text-xs">
-                <button className="text-muted-foreground underline hover:text-foreground" onClick={() => onHearOriginal(p)}>
-                  ▶ Hear original ({fmt(p.source_start)})
-                </button>
-              </div>
-            </div>
-          ))}
-        </section>
-      ))}
+      {english ? (
+        link('original', 'English')
+      ) : (
+        <>
+          {link('original', 'German')}
+          {link('translation', 'English translation')}
+          {link('both', 'Both')}
+        </>
+      )}
     </div>
   )
 }

@@ -61,3 +61,12 @@ async def test_admin_sees_and_revokes_everyones_sessions(authed):
     assert [s["username"] for s in (await admin.get("/api/auth/sessions")).json()] == ["boss"]
     assert (await admin.delete(f"/api/auth/sessions/{mine['id']}")).status_code == 204
     assert (await admin.get("/api/auth/me")).status_code == 401, "logging out your own session signs you out"
+
+
+async def test_there_are_no_api_tokens_and_no_bearer_login(authed):
+    assert (await authed.post("/api/auth/tokens", json={"name": "iPhone"})).status_code in (404, 405)
+    token = next(iter(authed.cookies.values()))
+    authed.cookies.clear()
+    assert (await authed.get("/api/courses")).status_code == 401
+    r = await authed.get("/api/courses", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 401, "only the session cookie signs in"

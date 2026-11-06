@@ -10,19 +10,19 @@ export function fmt(seconds: number): string {
   return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`
 }
 
-export const IDLE_STATUSES: LectureStatus[] = ['ready', 'english_ready', 'failed']
+export const IDLE_STATUSES: LectureStatus[] = ['ready', 'failed']
 export const isBusy = (status: LectureStatus | undefined) => !!status && !IDLE_STATUSES.includes(status)
 
+export const LANGUAGE_LABEL: Record<string, string> = { de: 'German', en: 'English' }
+
 export const STATUS_LABEL: Record<LectureStatus, string> = {
+  downloading: 'Downloading',
   uploaded: 'Queued',
   transcribing: 'Transcribing',
   transcribed: 'Transcribed',
   translating: 'Translating',
   summarizing: 'Summarizing',
   ready: 'Ready',
-  chunking: 'English: planning',
-  scripting: 'English: writing',
-  english_ready: 'English ready',
   failed: 'Failed',
 }
 

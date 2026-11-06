@@ -2,70 +2,22 @@
 
 Good enough to exercise the whole pipeline and UI. The text is obviously fake."""
 
-import re
 import subprocess
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel
 
-_UNIT_LINE = re.compile(r"^\[(\d+)\] \([\d:]+\) (.*)$", re.M)
-
-
-def _units(text: str) -> list[tuple[int, str]]:
-    return [(int(n), t) for n, t in _UNIT_LINE.findall(text)]
-
-
-def _terms(text: str) -> list[str]:
-    return [w for w in re.findall(r"[A-ZÄÖÜ][a-zäöüß]{7,}", text)]
-
-
 def ask(system: str, user: str, schema: type[BaseModel]) -> Any:
-    name = schema.__name__
-    units = _units(user)
-    if name == "ChunkPlan":
-        return schema.model_validate(
-            {"chunks": [{"first_unit": n, "title": f"Topic {i + 1}"} for i, (n, _) in enumerate(units[::6])]}
-        )
-    if name == "Checklist":
-        return schema.model_validate(
-            {
-                "items": [
-                    {
-                        "id": i + 1,
-                        "kind": "explanation",
-                        "content": text[:200],
-                        "german_terms": _terms(text)[:1],
-                    }
-                    for i, (_, text) in enumerate(units[:6])
-                ]
-            }
-        )
-    if name == "Glossary":
-        seen: dict[str, str] = {}
-        for term in _terms(user):
-            seen.setdefault(term, f"{term.lower()} (en)")
-        return schema.model_validate({"terms": [{"german": g, "english": e} for g, e in list(seen.items())[:5]]})
-    if name == "Script":
-        paragraphs = []
-        for i in range(0, len(units), 2):
-            pair = units[i : i + 2]
-            paragraphs.append(
-                {
-                    "text": "In English: " + " ".join(t for _, t in pair),
-                    "first_unit": pair[0][0],
-                    "last_unit": pair[-1][0],
-                }
-            )
-        return schema.model_validate({"paragraphs": paragraphs})
-    if name == "Verdict":
-        return schema.model_validate({"missing_items": [], "invented": []})
-    raise NotImplementedError(f"no stub for {name}")
+    """No structured LLM call is made in stub mode (translation is stubbed before it gets here)."""
+    raise NotImplementedError(f"no stub for {schema.__name__}")
 
 
 def complete(messages: list[dict[str, str]]) -> str:
     if "SUMMARY_REQUEST" in messages[0]["content"]:
         return "## Summary\n\n- Stub summary of the lecture.\n- Second point."
+    if "TITLE_REQUEST" in messages[0]["content"]:
+        return "Stub Lecture Title"
     return "Stub answer."
 
 

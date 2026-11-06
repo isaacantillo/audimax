@@ -18,7 +18,7 @@ from app.config import settings
 from app.db import get_session
 from app.models import AuthSession, User
 from app.ratelimit import FailureLimiter
-from app.schemas.login import ApiTokenRequest, ApiTokenResponse, LoginRequest, SessionOut, UserOut
+from app.schemas.login import LoginRequest, SessionOut, UserOut
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 login_failures = FailureLimiter()
@@ -70,7 +70,7 @@ async def get_me(user: User = Depends(current_user)):
 
 
 def describe_device(user_agent: str | None) -> str:
-    """"Chrome on Mac OS X", "Mobile Safari on iOS · iPhone", "Shortcuts on iOS"."""
+    """"Chrome on Mac OS X", "Mobile Safari on iOS · iPhone"."""
     if not user_agent:
         return "Unknown device"
     parsed = parse_user_agent(user_agent)
@@ -88,7 +88,7 @@ async def list_sessions(
     auth: tuple[User, AuthSession] = Depends(current_session),
     db: AsyncSession = Depends(get_session),
 ):
-    """Every signed-in device and API token, for all users (admin only). Expired sessions are left out."""
+    """Every signed-in device, for all users (admin only). Expired sessions are left out."""
     user, current = auth
     if not user.is_admin:
         raise HTTPException(403, "Only the admin can see sessions")
@@ -101,7 +101,7 @@ async def list_sessions(
     )
     return [
         SessionOut(
-            id=s.id, username=username, kind=s.kind, name=s.name, device=describe_device(s.user_agent),
+            id=s.id, username=username, device=describe_device(s.user_agent),
             ip=s.ip, location=s.location, created_at=s.created_at, last_seen_at=s.last_seen_at, current=s.id == current.id,
         )
         for s, username in (await db.execute(query)).all()
@@ -115,7 +115,7 @@ async def revoke_session(
     auth: tuple[User, AuthSession] = Depends(current_session),
     db: AsyncSession = Depends(get_session),
 ):
-    """Log a device out (or revoke an API token), for any user (admin only)."""
+    """Log a device out, for any user (admin only)."""
     user, current = auth
     if not user.is_admin:
         raise HTTPException(403, "Only the admin can manage sessions")
@@ -126,16 +126,3 @@ async def revoke_session(
     await db.commit()
     if target.id == current.id:
         response.delete_cookie(COOKIE_NAME)
-
-
-@router.post("/tokens", response_model=ApiTokenResponse)
-async def create_api_token(
-    body: ApiTokenRequest,
-    user: User = Depends(current_user),
-    db: AsyncSession = Depends(get_session),
-):
-    """Long-lived bearer token, e.g. for the phone Shortcut. Returned once, stored hashed."""
-    token, token_hash = new_token()
-    db.add(AuthSession(user_id=user.id, token_hash=token_hash, kind="api", name=body.name))
-    await db.commit()
-    return ApiTokenResponse(name=body.name, token=token)

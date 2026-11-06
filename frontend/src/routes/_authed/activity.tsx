@@ -9,11 +9,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 export const Route = createFileRoute('/_authed/activity')({ component: Activity })
 
 const TASK_LABEL: Record<string, string> = {
+  import_lecture: 'Download from link',
   transcribe_lecture: 'Transcribe',
   translate_lecture: 'Translate',
   summarize_lecture: 'Summarise',
-  english_plan: 'English: plan topics',
-  english_write: 'English: write and check',
 }
 
 function Activity() {

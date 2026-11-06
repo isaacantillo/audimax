@@ -42,9 +42,6 @@ def hash_token(token: str) -> str:
 
 
 def _token_from(request: HTTPConnection) -> str | None:
-    header = request.headers.get("authorization", "")
-    if header.lower().startswith("bearer "):
-        return header[7:].strip()
     return request.cookies.get(COOKIE_NAME)
 
 

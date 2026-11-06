@@ -16,7 +16,6 @@ import { Route as AuthedActivityRouteImport } from './routes/_authed/activity'
 import { Route as AuthedLiveRouteImport } from './routes/_authed/live'
 import { Route as AuthedSearchRouteImport } from './routes/_authed/search'
 import { Route as AuthedSessionsRouteImport } from './routes/_authed/sessions'
-import { Route as AuthedSettingsRouteImport } from './routes/_authed/settings'
 import { Route as AuthedCoursesCourseIdRouteImport } from './routes/_authed/courses.$courseId'
 import { Route as AuthedLecturesLectureIdRouteImport } from './routes/_authed/lectures.$lectureId'
 
@@ -54,11 +53,6 @@ const AuthedSessionsRoute = AuthedSessionsRouteImport.update({
   path: '/sessions',
   getParentRoute: () => AuthedRoute,
 } as any)
-const AuthedSettingsRoute = AuthedSettingsRouteImport.update({
-  id: '/settings',
-  path: '/settings',
-  getParentRoute: () => AuthedRoute,
-} as any)
 const AuthedCoursesCourseIdRoute = AuthedCoursesCourseIdRouteImport.update({
   id: '/courses/$courseId',
   path: '/courses/$courseId',
@@ -77,7 +71,6 @@ export interface FileRoutesByFullPath {
   '/live': typeof AuthedLiveRoute
   '/search': typeof AuthedSearchRoute
   '/sessions': typeof AuthedSessionsRoute
-  '/settings': typeof AuthedSettingsRoute
   '/courses/$courseId': typeof AuthedCoursesCourseIdRoute
   '/lectures/$lectureId': typeof AuthedLecturesLectureIdRoute
 }
@@ -87,7 +80,6 @@ export interface FileRoutesByTo {
   '/live': typeof AuthedLiveRoute
   '/search': typeof AuthedSearchRoute
   '/sessions': typeof AuthedSessionsRoute
-  '/settings': typeof AuthedSettingsRoute
   '/': typeof AuthedIndexRoute
   '/courses/$courseId': typeof AuthedCoursesCourseIdRoute
   '/lectures/$lectureId': typeof AuthedLecturesLectureIdRoute
@@ -100,7 +92,6 @@ export interface FileRoutesById {
   '/_authed/live': typeof AuthedLiveRoute
   '/_authed/search': typeof AuthedSearchRoute
   '/_authed/sessions': typeof AuthedSessionsRoute
-  '/_authed/settings': typeof AuthedSettingsRoute
   '/_authed/': typeof AuthedIndexRoute
   '/_authed/courses/$courseId': typeof AuthedCoursesCourseIdRoute
   '/_authed/lectures/$lectureId': typeof AuthedLecturesLectureIdRoute
@@ -114,7 +105,6 @@ export interface FileRouteTypes {
     | '/live'
     | '/search'
     | '/sessions'
-    | '/settings'
     | '/courses/$courseId'
     | '/lectures/$lectureId'
   fileRoutesByTo: FileRoutesByTo
@@ -124,7 +114,6 @@ export interface FileRouteTypes {
     | '/live'
     | '/search'
     | '/sessions'
-    | '/settings'
     | '/'
     | '/courses/$courseId'
     | '/lectures/$lectureId'
@@ -136,7 +125,6 @@ export interface FileRouteTypes {
     | '/_authed/live'
     | '/_authed/search'
     | '/_authed/sessions'
-    | '/_authed/settings'
     | '/_authed/'
     | '/_authed/courses/$courseId'
     | '/_authed/lectures/$lectureId'
@@ -198,13 +186,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSessionsRouteImport
       parentRoute: typeof AuthedRoute
     }
-    '/_authed/settings': {
-      id: '/_authed/settings'
-      path: '/settings'
-      fullPath: '/settings'
-      preLoaderRoute: typeof AuthedSettingsRouteImport
-      parentRoute: typeof AuthedRoute
-    }
     '/_authed/courses/$courseId': {
       id: '/_authed/courses/$courseId'
       path: '/courses/$courseId'
@@ -227,7 +208,6 @@ interface AuthedRouteChildren {
   AuthedLiveRoute: typeof AuthedLiveRoute
   AuthedSearchRoute: typeof AuthedSearchRoute
   AuthedSessionsRoute: typeof AuthedSessionsRoute
-  AuthedSettingsRoute: typeof AuthedSettingsRoute
   AuthedIndexRoute: typeof AuthedIndexRoute
   AuthedCoursesCourseIdRoute: typeof AuthedCoursesCourseIdRoute
   AuthedLecturesLectureIdRoute: typeof AuthedLecturesLectureIdRoute
@@ -238,7 +218,6 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedLiveRoute: AuthedLiveRoute,
   AuthedSearchRoute: AuthedSearchRoute,
   AuthedSessionsRoute: AuthedSessionsRoute,
-  AuthedSettingsRoute: AuthedSettingsRoute,
   AuthedIndexRoute: AuthedIndexRoute,
   AuthedCoursesCourseIdRoute: AuthedCoursesCourseIdRoute,
   AuthedLecturesLectureIdRoute: AuthedLecturesLectureIdRoute,

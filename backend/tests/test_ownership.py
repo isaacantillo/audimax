@@ -48,7 +48,6 @@ async def test_another_user_sees_none_of_it(authed, lecture_id):
     ):
         assert (await other.get(url)).status_code == 404, url
     assert (await other.post(f"/api/jobs/{job_id}/retry")).status_code == 404
-    assert (await other.post(f"/api/lectures/{lecture_id}/english")).status_code == 404
     assert (await other.delete(f"/api/lectures/{lecture_id}")).status_code == 404
     assert (await other.delete(f"/api/courses/{course_id}")).status_code == 404
     r = await other.post("/api/lectures", data={"course_id": course_id}, files={"files": ("a.mp3", b"x", "audio/mpeg")})

@@ -47,6 +47,8 @@ class Lecture(Base):
     error: Mapped[str | None] = mapped_column(Text)
     duration: Mapped[float] = mapped_column(Float, default=0)
     summary: Mapped[str | None] = mapped_column(Text)
+    language: Mapped[str | None] = mapped_column(String(8))  # "de" | "en", detected after transcription
+    title_auto: Mapped[bool] = mapped_column(Boolean, default=False)  # placeholder title: write one from the content
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=_now)
     updated_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), server_default=_now, onupdate=_now
@@ -81,45 +83,3 @@ class Unit(Base):
     end: Mapped[float] = mapped_column(Float)
     text_de: Mapped[str] = mapped_column(Text)
     text_en: Mapped[str | None] = mapped_column(Text)
-
-
-class Chunk(Base):
-    __tablename__ = "chunks"
-    __table_args__ = (Index("ix_chunks_lecture_n", "lecture_id", "n", unique=True),)
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    lecture_id: Mapped[uuid.UUID] = _fk("lectures")
-    n: Mapped[int] = mapped_column(Integer)
-    title: Mapped[str] = mapped_column(String(300))
-    first_unit: Mapped[int] = mapped_column(Integer)
-    last_unit: Mapped[int] = mapped_column(Integer)
-    start: Mapped[float] = mapped_column(Float)
-    end: Mapped[float] = mapped_column(Float)
-    checklist: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
-    introduce: Mapped[list[str] | None] = mapped_column(JSONB)  # glossary terms first said here
-    status: Mapped[str] = mapped_column(String(10), default="pending")  # pending | done | skipped
-    verified: Mapped[bool] = mapped_column(Boolean, default=False)
-    attempts: Mapped[int] = mapped_column(Integer, default=0)
-    verdict: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
-
-
-class Paragraph(Base):
-    __tablename__ = "paragraphs"
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    lecture_id: Mapped[uuid.UUID] = _fk("lectures")
-    chunk_id: Mapped[uuid.UUID] = _fk("chunks")
-    chunk_n: Mapped[int] = mapped_column(Integer)
-    n: Mapped[int] = mapped_column(Integer)
-    text: Mapped[str] = mapped_column(Text)
-    first_unit: Mapped[int] = mapped_column(Integer)
-    last_unit: Mapped[int] = mapped_column(Integer)
-
-
-class GlossaryTerm(Base):
-    __tablename__ = "glossary_terms"
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    lecture_id: Mapped[uuid.UUID] = _fk("lectures")
-    german: Mapped[str] = mapped_column(String(200))
-    english: Mapped[str] = mapped_column(String(200))

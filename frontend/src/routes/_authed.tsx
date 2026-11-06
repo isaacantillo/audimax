@@ -46,9 +46,6 @@ function AuthedLayout() {
           <Link to="/activity" className="text-sm text-muted-foreground [&.active]:text-foreground">
             Activity
           </Link>
-          <Link to="/settings" className="text-sm text-muted-foreground [&.active]:text-foreground">
-            Settings
-          </Link>
           {user.is_admin && (
             <Link to="/sessions" className="text-sm text-muted-foreground [&.active]:text-foreground">
               Sessions

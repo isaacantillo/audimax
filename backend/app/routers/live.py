@@ -100,7 +100,7 @@ async def save_live_recording(
         raise HTTPException(404, "There is no recording to save for this session.")
 
     title = body.title.strip() or f"Live {datetime.datetime.now():%Y-%m-%d %H:%M}"
-    lecture = Lecture(course_id=body.course_id, title=title)
+    lecture = Lecture(course_id=body.course_id, title=title, title_auto=not body.title.strip())
     db.add(lecture)
     await db.flush()
     filename = "live-recording.mp3"

@@ -82,7 +82,7 @@ function SearchPage() {
           Search
         </Button>
       </form>
-      <p className="text-xs text-muted-foreground">Searches the German transcripts, their translations and the English versions. Matches parts of words too.</p>
+      <p className="text-xs text-muted-foreground">Searches the transcripts and their English translations. Matches parts of words too.</p>
 
       {results.isFetching && <p className="text-muted-foreground">Searching…</p>}
       {results.data && results.data.hits.length === 0 && <p className="text-muted-foreground">No matches for “{results.data.query}”.</p>}
@@ -101,11 +101,11 @@ function SearchPage() {
                 key={i}
                 to="/lectures/$lectureId"
                 params={{ lectureId }}
-                search={hit.kind === 'transcript' ? { t: hit.start } : { mode: 'english', t: hit.start, p: hit.paragraph_id ?? undefined }}
+                search={{ t: hit.start }}
                 className="block rounded-md border p-3 transition hover:bg-accent"
               >
                 <div className="mb-1 text-xs text-muted-foreground">
-                  {hit.kind === 'transcript' ? `Original · ${fmt(hit.start)}` : `English version · from ${fmt(hit.start)} in the original`}
+                  {fmt(hit.start)}
                 </div>
                 <p>{q && <Highlight text={hit.text} query={q} />}</p>
                 {hit.text_translated && <p className="text-muted-foreground">{q && <Highlight text={hit.text_translated} query={q} />}</p>}

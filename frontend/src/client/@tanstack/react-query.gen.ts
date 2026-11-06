@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { createApiToken, createCourse, createEnglish, createLecture, deleteCourse, deleteLecture, discardLiveRecording, downloadTranscript, getCourse, getLecture, getMe, getSummary, health, listCourses, listJobs, listLectures, listSessions, login, logout, type Options, rerunChunk, retryJob, revokeSession, saveLiveRecording, search } from '../sdk.gen';
-import type { CreateApiTokenData, CreateApiTokenError, CreateApiTokenResponse, CreateCourseData, CreateCourseError, CreateCourseResponse, CreateEnglishData, CreateEnglishError, CreateLectureData, CreateLectureError, CreateLectureResponse, DeleteCourseData, DeleteCourseError, DeleteCourseResponse, DeleteLectureData, DeleteLectureError, DeleteLectureResponse, DiscardLiveRecordingData, DiscardLiveRecordingError, DiscardLiveRecordingResponse, DownloadTranscriptData, DownloadTranscriptError, DownloadTranscriptResponse, GetCourseData, GetCourseError, GetCourseResponse, GetLectureData, GetLectureError, GetLectureResponse, GetMeData, GetMeResponse, GetSummaryData, GetSummaryError, GetSummaryResponse, HealthData, HealthResponse, ListCoursesData, ListCoursesResponse, ListJobsData, ListJobsError, ListJobsResponse, ListLecturesData, ListLecturesError, ListLecturesResponse, ListSessionsData, ListSessionsResponse, LoginData, LoginError, LoginResponse, LogoutData, LogoutResponse, RerunChunkData, RerunChunkError, RetryJobData, RetryJobError, RevokeSessionData, RevokeSessionError, RevokeSessionResponse, SaveLiveRecordingData, SaveLiveRecordingError, SaveLiveRecordingResponse, SearchData, SearchError, SearchResponse2 } from '../types.gen';
+import { createCourse, createLecture, deleteCourse, deleteLecture, discardLiveRecording, downloadTranscript, getCourse, getLecture, getMe, getSummary, health, importLecture, listCourses, listJobs, listLectures, listSessions, login, logout, type Options, retryJob, revokeSession, saveLiveRecording, search } from '../sdk.gen';
+import type { CreateCourseData, CreateCourseError, CreateCourseResponse, CreateLectureData, CreateLectureError, CreateLectureResponse, DeleteCourseData, DeleteCourseError, DeleteCourseResponse, DeleteLectureData, DeleteLectureError, DeleteLectureResponse, DiscardLiveRecordingData, DiscardLiveRecordingError, DiscardLiveRecordingResponse, DownloadTranscriptData, DownloadTranscriptError, DownloadTranscriptResponse, GetCourseData, GetCourseError, GetCourseResponse, GetLectureData, GetLectureError, GetLectureResponse, GetMeData, GetMeResponse, GetSummaryData, GetSummaryError, GetSummaryResponse, HealthData, HealthResponse, ImportLectureData, ImportLectureError, ImportLectureResponse, ListCoursesData, ListCoursesResponse, ListJobsData, ListJobsError, ListJobsResponse, ListLecturesData, ListLecturesError, ListLecturesResponse, ListSessionsData, ListSessionsResponse, LoginData, LoginError, LoginResponse, LogoutData, LogoutResponse, RetryJobData, RetryJobError, RevokeSessionData, RevokeSessionError, RevokeSessionResponse, SaveLiveRecordingData, SaveLiveRecordingError, SaveLiveRecordingResponse, SearchData, SearchError, SearchResponse2 } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -114,7 +114,7 @@ export const listSessionsQueryKey = (options?: Options<ListSessionsData>) => cre
 /**
  * List Sessions
  *
- * Your signed-in devices and API tokens; the admin sees everyone's. Expired sessions are left out.
+ * Every signed-in device, for all users (admin only). Expired sessions are left out.
  */
 export const listSessionsOptions = (options?: Options<ListSessionsData>) => queryOptions<ListSessionsResponse, DefaultError, ListSessionsResponse, ReturnType<typeof listSessionsQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -132,31 +132,12 @@ export const listSessionsOptions = (options?: Options<ListSessionsData>) => quer
 /**
  * Revoke Session
  *
- * Log a device out (or revoke an API token). Your own, or anyone's for the admin.
+ * Log a device out, for any user (admin only).
  */
 export const revokeSessionMutation = (options?: Partial<Options<RevokeSessionData>>): UseMutationOptions<RevokeSessionResponse, RevokeSessionError, Options<RevokeSessionData>> => {
     const mutationOptions: UseMutationOptions<RevokeSessionResponse, RevokeSessionError, Options<RevokeSessionData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await revokeSession({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * Create Api Token
- *
- * Long-lived bearer token, e.g. for the phone Shortcut. Returned once, stored hashed.
- */
-export const createApiTokenMutation = (options?: Partial<Options<CreateApiTokenData>>): UseMutationOptions<CreateApiTokenResponse, CreateApiTokenError, Options<CreateApiTokenData>> => {
-    const mutationOptions: UseMutationOptions<CreateApiTokenResponse, CreateApiTokenError, Options<CreateApiTokenData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await createApiToken({
                 ...options,
                 ...fnOptions,
                 throwOnError: true
@@ -258,12 +239,31 @@ export const listLecturesOptions = (options: Options<ListLecturesData>) => query
 /**
  * Create Lecture
  *
- * Upload one lecture as one or more recordings (they are joined in filename order).
+ * Upload one lecture as one or more recordings, joined in the order they are sent.
  */
 export const createLectureMutation = (options?: Partial<Options<CreateLectureData>>): UseMutationOptions<CreateLectureResponse, CreateLectureError, Options<CreateLectureData>> => {
     const mutationOptions: UseMutationOptions<CreateLectureResponse, CreateLectureError, Options<CreateLectureData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await createLecture({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Import Lecture
+ *
+ * Make a lecture from a link instead of a file. The server downloads the stream (audio only) in the background.
+ */
+export const importLectureMutation = (options?: Partial<Options<ImportLectureData>>): UseMutationOptions<ImportLectureResponse, ImportLectureError, Options<ImportLectureData>> => {
+    const mutationOptions: UseMutationOptions<ImportLectureResponse, ImportLectureError, Options<ImportLectureData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await importLecture({
                 ...options,
                 ...fnOptions,
                 throwOnError: true
@@ -347,44 +347,6 @@ export const getSummaryOptions = (options: Options<GetSummaryData>) => queryOpti
     queryKey: getSummaryQueryKey(options)
 });
 
-/**
- * Create English
- *
- * Build (or rebuild from scratch) the English version of the lecture, as text.
- */
-export const createEnglishMutation = (options?: Partial<Options<CreateEnglishData>>): UseMutationOptions<unknown, CreateEnglishError, Options<CreateEnglishData>> => {
-    const mutationOptions: UseMutationOptions<unknown, CreateEnglishError, Options<CreateEnglishData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await createEnglish({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * Rerun Chunk
- *
- * Rewrite one chunk of the English version.
- */
-export const rerunChunkMutation = (options?: Partial<Options<RerunChunkData>>): UseMutationOptions<unknown, RerunChunkError, Options<RerunChunkData>> => {
-    const mutationOptions: UseMutationOptions<unknown, RerunChunkError, Options<RerunChunkData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await rerunChunk({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
 export const listJobsQueryKey = (options?: Options<ListJobsData>) => createQueryKey('listJobs', options);
 
 /**
@@ -427,7 +389,7 @@ export const searchQueryKey = (options: Options<SearchData>) => createQueryKey('
 /**
  * Search
  *
- * Find a word or phrase in the German transcripts, their translations and the English scripts.
+ * Find a word or phrase in the transcripts and their translations.
  *
  * Plain case-insensitive substring match: no AI, no cost, finds "Vererbung" inside "Mehrfachvererbung".
  */

@@ -1,6 +1,6 @@
 # Audimax
 
-Record German university lectures and get: a transcript with English translation, a study summary, a search box over everything, and an optional **English version of each lecture, as text**: the lecture re-told in natural English, every explanation, example, tip and exam hint kept, only the noise removed, German key terms given once.
+Record university lectures and get: a transcript with English translation (English lectures are only transcribed), a study summary, a title written from the content if you give none, and a search box over everything.
 
 FastAPI + Postgres + a Procrastinate worker on the backend; React, TanStack Router/Query, shadcn on the front. Front and back are separate containers: the built frontend is served by nginx, which also forwards `/api` to FastAPI. Deployed with Docker Compose on a VPS, with Caddy doing HTTPS.
 
@@ -19,11 +19,15 @@ This is the same `docker-compose.yml` the server runs, with `docker-compose.over
 
 ### What happens to an upload
 
-`uploaded → transcribing → transcribed → translating → summarizing → ready`, then optionally (the button on a finished lecture) `chunking → scripting → english_ready`. The English version is a checked text: each topic is rewritten, then verified against a checklist of what the German contained, and rewritten again if something is missing or invented. Watch it on the **Activity** page; failed steps show the reason and can be retried. A lecture recorded in several files (`SE1_L1_1.m4a`, `SE1_L1_2.m4a`) is uploaded together and treated as one lecture.
+`uploaded → transcribing → transcribed → translating → summarizing → ready`. The spoken language (German or English) is detected from the transcript; an English lecture skips the translation, and its download offers only the English original. Watch it on the **Activity** page; failed steps show the reason and can be retried. A lecture recorded in several files (`SE1_L1_1.m4a`, `SE1_L1_2.m4a`) is uploaded together and treated as one lecture, joined in the order you arrange the files in the upload form.
+
+### Import from a link (m3u8)
+
+On a course, **Import from a link** takes an HLS stream (`.m3u8`, e.g. the u:stream/Opencast link of a recorded lecture) or a direct video/audio URL. The worker downloads only the audio with ffmpeg (a 75-minute u:stream lecture is ~36 MB), then the lecture goes through the normal pipeline; it shows as **Downloading** meanwhile. The link must work without logging in (a token inside the URL is fine) and must point to a public host. Also available as `POST /api/lectures/import` with `course_id`, `url` and an optional `title`.
 
 ## Live subtitles
 
-The **Live** page (or **Go live** on a course) shows subtitles of what the lecturer is saying, a second or two behind, in the browser on an iPad or MacBook. Press Start, allow the microphone, and use the size and full-screen buttons for a readable view. When you stop, **Save as lecture** turns the recording into a normal lecture (accurate transcript, translation, summary; the English version from the button on the lecture); **Discard** throws it away.
+The **Live** page (or **Go live** on a course) shows subtitles of what the lecturer is saying, a second or two behind, in the browser on an iPad or MacBook. Press Start, allow the microphone, and use the size and full-screen buttons for a readable view. When you stop, **Save as lecture** turns the recording into a normal lecture (accurate transcript, translation, summary); **Discard** throws it away.
 
 - Needs `OPENAI_API_KEY` (OpenAI's realtime transcription; OpenRouter has no streaming speech-to-text). Model and language: `LIVE_TRANSCRIBE_MODEL` (default `gpt-live-transcribe`), `LIVE_LANGUAGE` (default `de`). With `AI_STUB=true` the subtitles are fake and nothing leaves the machine.
 - The browser streams the audio to the app (`/api/live/ws`), which passes it on to OpenAI and keeps a copy until it is saved or discarded (unsaved copies are deleted after three days).
@@ -35,21 +39,11 @@ On a lecture's Transcript tab, **Download as .txt** saves the transcript as a UT
 
 ## Search
 
-The **Search** page finds a word or phrase in the German transcripts, their English translations and the English versions (case-insensitive, matches inside words too). Each hit opens the lecture at that moment. It is plain Postgres text matching: no AI, no cost.
+The **Search** page finds a word or phrase in the transcripts and their English translations (case-insensitive, matches inside words too). Each hit opens the lecture at that moment. It is plain Postgres text matching: no AI, no cost.
 
 ## Cloudflare R2
 
 Your recordings go to R2 when `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` are set (dashboard → R2 → Manage R2 API Tokens → Object Read & Write, scoped to the bucket). Otherwise they are stored in a Docker volume, which is fine for trying it out.
-
-## Phone upload (iOS Shortcut)
-
-Settings page → create an API token (shown once), then:
-
-```bash
-curl -X POST https://YOUR_DOMAIN/api/lectures \
-  -H "Authorization: Bearer $TOKEN" \
-  -F course_id=<course uuid> -F "files=@lecture.m4a"
-```
 
 ## Develop
 
@@ -63,7 +57,6 @@ cd frontend && pnpm install && pnpm dev # UI on :5173, proxies /api to :8000
 
 - Changed an API shape? `cd frontend && pnpm gen` re-exports the OpenAPI schema and regenerates the typed client in `src/client/`; TypeScript then points at every screen that no longer matches.
 - Tests (`cd backend && uv run pytest`) run against a real Postgres (`audimax_test`, created on the fly) with the offline stubs and a temp object store. They never touch OpenRouter, DeepL or R2.
-- `backend/scripts/pipeline.py` is the standalone CLI version of the lecture pipeline (files in, files out), handy for trying prompts without the app.
 
 ## Production (Docker Compose on a VPS)
 
@@ -86,7 +79,7 @@ Everything runs on one VPS: Postgres, the API, the worker, nginx and Caddy, whic
 backend/app/
   routers/    HTTP endpoints (all under /api, everything but /health and /auth/login needs a login)
   jobs/       pipeline.py = the stages, tasks.py = queue tasks that chain them
-  services/   transcription, english_lecture (prompts), summary, llm, live, stub
+  services/   transcription, language, stream (link import), summary, llm, live, stub
   models/     SQLAlchemy tables      schemas/   API shapes (source of the TypeScript client)
 backend/Dockerfile     the API / migrate / worker image (Python only)
 frontend/src/routes/   screens (file-based routing)    hooks/   audio player, live subtitles

@@ -16,12 +16,10 @@ class UserOut(ApiModel):
 
 
 class SessionOut(ApiModel):
-    """A signed-in browser or an API token, and where it is used from."""
+    """A signed-in browser, and where it is used from."""
 
     id: uuid.UUID
     username: str
-    kind: str  # "browser" | "api"
-    name: str | None  # an API token's name
     device: str  # e.g. "Mobile Safari on iOS · iPhone"
     ip: str | None
     location: str | None
@@ -29,11 +27,3 @@ class SessionOut(ApiModel):
     last_seen_at: datetime.datetime | None
     current: bool  # the session making this request
 
-
-class ApiTokenRequest(ApiModel):
-    name: str  # e.g. "iPhone Shortcut"
-
-
-class ApiTokenResponse(ApiModel):
-    name: str
-    token: str  # shown once; only its hash is stored

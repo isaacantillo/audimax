@@ -27,11 +27,6 @@ async def run_original(lecture_id):
     await p.run_summary(lecture_id)
 
 
-async def run_english(lecture_id):
-    for stage in (p.run_english_plan, p.run_english_write):
-        await stage(lecture_id)
-
-
 async def test_everything_requires_login(client):
     for path in ("/api/courses", "/api/jobs", "/api/search?q=hello", "/api/media/lectures/x"):
         assert (await client.get(path)).status_code == 401
@@ -52,14 +47,12 @@ async def test_upload_process_and_read_a_lecture(authed, tmp_path, deferred):
     assert r.status_code == 201, r.text
     lecture = r.json()
     assert lecture["title"] == "SE1_L1"  # derived from the file names, part suffix dropped
-    assert deferred == [("transcribe_lecture", {"lecture_id": lecture["id"]})], "the English version is never queued by an upload"
+    assert deferred == [("transcribe_lecture", {"lecture_id": lecture["id"]})]
 
     detail = (await authed.get(f"/api/lectures/{lecture['id']}")).json()
     assert detail["status"] == "uploaded"
-    assert [x["filename"] for x in detail["parts"]] == ["SE1_L1_1.mp3", "SE1_L1_2.mp3"], "parts must be ordered by filename"
+    assert [x["filename"] for x in detail["parts"]] == ["SE1_L1_2.mp3", "SE1_L1_1.mp3"], "parts keep the order they were sent in"
 
-    # The English version cannot be requested before the lecture is processed.
-    assert (await authed.post(f"/api/lectures/{lecture['id']}/english")).status_code == 409
 
     lid = uuid.UUID(lecture["id"])
     await run_original(lid)
@@ -68,33 +61,13 @@ async def test_upload_process_and_read_a_lecture(authed, tmp_path, deferred):
     assert detail["status"] == "ready" and len(detail["transcript_segments"]) > 10
     assert detail["transcript_segments"][0]["text_translated"].startswith("[EN]")
     assert detail["parts"][1]["offset"] == pytest.approx(detail["parts"][0]["duration"], abs=0.01)
-    assert detail["english"] is None
+    assert "english" not in detail
 
-    # English lecture
-    assert (await authed.post(f"/api/lectures/{lecture['id']}/english")).status_code == 202
-    assert (await authed.get(f"/api/lectures/{lecture['id']}")).json()["status"] == "chunking"
-    for stage in (p.run_english_plan, p.run_english_write):
-        await stage(lid)
-
-    detail = (await authed.get(f"/api/lectures/{lecture['id']}")).json()
-    assert detail["status"] == "english_ready"
-    paragraphs = [x for c in detail["english"]["chunks"] for x in c["paragraphs"]]
-    assert paragraphs and set(detail["english"]) == {"chunks"}, "the English version is text only"
-    assert all(set(x) == {"id", "text", "source_start", "source_part", "source_part_start"} for x in paragraphs)
-    # "Hear original" lands in the right recording at the right time.
-    late = max(paragraphs, key=lambda x: x["source_start"])
-    assert late["source_part"] == 1 and late["source_part_start"] == pytest.approx(late["source_start"] - detail["parts"][1]["offset"], abs=0.01)
-
-    # Rerun one chunk.
-    assert (await authed.post(f"/api/lectures/{lecture['id']}/english/chunks/0/rerun")).status_code == 202
-    assert (await authed.get(f"/api/lectures/{lecture['id']}")).json()["status"] == "scripting"
-    assert deferred[-1][0] == "english_write"
-
-    # Lists and summary
     lectures = (await authed.get(f"/api/courses/{course['id']}/lectures")).json()
-    assert lectures[0]["has_english"] and "Stub summary" in lectures[0]["summary"]
-    assert (await authed.get(f"/api/lectures/{lecture['id']}/summary")).json()["status"] == "scripting"
-    assert (await authed.get("/api/courses")).json()[0]["has_active_jobs"] is True  # mid-rerun
+    assert "Stub summary" in lectures[0]["summary"] and "has_english" not in lectures[0]
+    assert (await authed.get("/api/courses")).json()[0]["has_active_jobs"] is False
+    for path in (f"/api/lectures/{lecture['id']}/english", f"/api/lectures/{lecture['id']}/english/chunks/0/rerun"):
+        assert (await authed.post(path)).status_code in (404, 405), "the English version is gone"
 
 
 async def test_upload_validation(authed, deferred):
@@ -106,16 +79,14 @@ async def test_upload_validation(authed, deferred):
     assert deferred == []
 
 
-async def test_search_finds_words_in_transcripts_and_english_scripts(authed, lecture_id):
+async def test_search_finds_words_in_transcripts_and_translations(authed, lecture_id):
     await run_original(lecture_id)
-    await run_english(lecture_id)
     async with SessionLocal() as db:
         course_id = str((await db.get(Lecture, lecture_id)).course_id)  # type: ignore[union-attr]
 
     r = (await authed.get("/api/search", params={"q": "softwareentwicklung"})).json()  # case-insensitive
-    kinds = {h["kind"] for h in r["hits"]}
-    assert kinds == {"transcript", "english"}
-    german = [h for h in r["hits"] if h["kind"] == "transcript"]
+    german = r["hits"]
+    assert "kind" not in german[0] and "paragraph_id" not in german[0]
     assert german and all("oftwareentwicklung" in (h["text"] + (h["text_translated"] or "")) for h in german)
     assert all(h["lecture_id"] == str(lecture_id) and h["lecture_title"] == "SE1 L1" for h in r["hits"])
     # Hits come in timeline order, so results read like the lecture.
@@ -136,23 +107,10 @@ async def test_search_finds_words_in_transcripts_and_english_scripts(authed, lec
 
     # Limits are reported, not silent.
     small = (await authed.get("/api/search", params={"q": "Wort", "limit": 3})).json()
-    assert small["truncated"] is True and len([h for h in small["hits"] if h["kind"] == "transcript"]) == 3
+    assert small["truncated"] is True and len(small["hits"]) == 3
 
     assert (await authed.get("/api/search", params={"q": "x"})).status_code == 422, "one letter would match everything"
     assert (await authed.get("/api/search", params={"q": "zzzzqqq"})).json() == {"query": "zzzzqqq", "hits": [], "truncated": False}
-
-
-async def test_english_hits_name_the_paragraph_and_the_moment_in_the_original(authed, lecture_id):
-    await run_original(lecture_id)
-    await run_english(lecture_id)
-    hits = [h for h in (await authed.get("/api/search", params={"q": "In English"})).json()["hits"] if h["kind"] == "english"]
-    assert hits and all(h["paragraph_id"] and h["text"].startswith("In English") for h in hits)
-
-    detail = (await authed.get(f"/api/lectures/{lecture_id}")).json()
-    by_id = {x["id"]: x for c in detail["english"]["chunks"] for x in c["paragraphs"]}
-    assert {h["paragraph_id"] for h in hits} == set(by_id)
-    assert all(h["start"] == pytest.approx(by_id[h["paragraph_id"]]["source_start"]) for h in hits), "start is the original's time"
-    assert all(h["paragraph_id"] is None for h in (await authed.get("/api/search", params={"q": "Wort"})).json()["hits"] if h["kind"] == "transcript")
 
 
 async def test_jobs_list_and_retry_only_failed(authed):
@@ -252,3 +210,112 @@ async def test_transcript_download_handles_accents_and_hour_long_clocks(authed, 
 
 async def test_transcript_download_requires_login(client, lecture_id):
     assert (await client.get(f"/api/lectures/{lecture_id}/transcript.txt")).status_code == 401
+
+
+async def test_import_from_a_link_downloads_then_runs_the_normal_pipeline(authed, deferred, tmp_path, monkeypatch):
+    from app.services import stream
+
+    monkeypatch.setattr(stream, "check_url", lambda url: url)
+    fetched = []
+
+    def fake_download(url, dest):
+        fetched.append(url)
+        make_audio(tmp_path / "s.mp3", 30)
+        dest.write_bytes((tmp_path / "s.mp3").read_bytes())
+
+    monkeypatch.setattr(stream, "download_audio", fake_download)
+    course = (await authed.post("/api/courses", json={"name": "SE1"})).json()
+    url = "https://vod-01.example.org/u_stream/smil:x_presentation.smil/playlist.m3u8"
+    r = await authed.post("/api/lectures/import", data={"course_id": course["id"], "url": url, "title": "VO 3"})
+    assert r.status_code == 201, r.text
+    lecture = r.json()
+    assert lecture["title"] == "VO 3"
+    assert deferred == [("import_lecture", {"lecture_id": lecture["id"], "url": url})]
+    assert (await authed.get(f"/api/lectures/{lecture['id']}")).json()["status"] == "downloading"
+
+    lid = uuid.UUID(lecture["id"])
+    await p.run_import(lid, url)
+    await p.run_import(lid, url)  # a retry doesn't download again
+    assert fetched == [url]
+    assert (await authed.get(f"/api/lectures/{lecture['id']}")).json()["status"] == "uploaded"
+    await run_original(lid)
+    detail = (await authed.get(f"/api/lectures/{lecture['id']}")).json()
+    assert detail["status"] == "ready" and detail["parts"][0]["filename"] == "recording.m4a"
+
+
+async def test_import_rejects_bad_links(authed, deferred):
+    course = (await authed.post("/api/courses", json={"name": "SE1"})).json()
+    for url in ("file:///etc/passwd", "not a link", "http://127.0.0.1:8000/x.m3u8", "http://localhost/x.m3u8", "http://10.0.0.5/x.m3u8"):
+        r = await authed.post("/api/lectures/import", data={"course_id": course["id"], "url": url})
+        assert r.status_code == 422, url
+    assert deferred == []
+
+
+async def test_a_failed_download_marks_the_lecture_failed(authed, deferred, monkeypatch):
+    from app.services import stream
+
+    monkeypatch.setattr(stream, "check_url", lambda url: url)
+
+    def boom(url, dest):
+        raise RuntimeError("could not download the stream: 404 Not Found")
+
+    monkeypatch.setattr(stream, "download_audio", boom)
+    course = (await authed.post("/api/courses", json={"name": "SE1"})).json()
+    lecture = (await authed.post("/api/lectures/import", data={"course_id": course["id"], "url": "https://x.org/a.m3u8"})).json()
+    with pytest.raises(RuntimeError):
+        await p.run_import(uuid.UUID(lecture["id"]), "https://x.org/a.m3u8")
+    detail = (await authed.get(f"/api/lectures/{lecture['id']}")).json()
+    assert detail["status"] == "failed" and "404" in detail["error"]
+
+
+def test_language_detection():
+    from app.services.language import detect
+
+    de = "Also, wir haben jetzt die Klasse, und die ist nicht abstrakt, das ist hier wichtig. " * 5
+    en = "So we have the class here, and it is not abstract, that is what matters for the exam. " * 5
+    assert detect(de) == "de" and detect(en) == "en"
+    assert detect("Softwareentwicklung Wort", "english") == "en", "too few common words: the provider decides"
+    assert detect("", None) == "de"
+
+
+async def test_english_lecture_is_not_translated_and_gets_a_title(authed, tmp_path, deferred, monkeypatch):
+    from app.services import stub
+
+    german = stub.transcript
+
+    def english(path):
+        data = german(path)
+        sentence = "so we have the class and this is what it does for the exam".split()
+        for i, w in enumerate(data["words"]):
+            w["word"] = sentence[i % len(sentence)] + ("." if w["word"].endswith(".") else "")
+        data["language"] = "english"
+        return data
+
+    monkeypatch.setattr(stub, "transcript", english)
+    course = (await authed.post("/api/courses", json={"name": "SE1"})).json()
+    files = [("files", ("talk.mp3", make_audio(tmp_path / "a.mp3", 40).read_bytes(), "audio/mpeg"))]
+    lecture = (await authed.post("/api/lectures", data={"course_id": course["id"]}, files=files)).json()
+    assert lecture["title"] == "talk"  # placeholder until the content is known
+    await run_original(uuid.UUID(lecture["id"]))
+
+    detail = (await authed.get(f"/api/lectures/{lecture['id']}")).json()
+    assert detail["status"] == "ready" and detail["language"] == "en"
+    assert detail["title"] == "Stub Lecture Title"
+    assert all(s["text_translated"] is None for s in detail["transcript_segments"])
+    base = f"/api/lectures/{lecture['id']}/transcript.txt"
+    r = await authed.get(base, params={"version": "original"})
+    assert r.status_code == 200 and "English original" in r.text and "[EN]" not in r.text
+    assert (await authed.get(base, params={"version": "translation"})).status_code == 409
+    assert (await authed.get(f"/api/courses/{course['id']}/lectures")).json()[0]["language"] == "en"
+
+
+async def test_a_given_title_is_kept_and_lectures_list_newest_first(authed, tmp_path, deferred):
+    course = (await authed.post("/api/courses", json={"name": "SE1"})).json()
+    ids = []
+    for name in ("first", "second"):
+        files = [("files", ("a.mp3", make_audio(tmp_path / "a.mp3", 30).read_bytes(), "audio/mpeg"))]
+        ids.append((await authed.post("/api/lectures", data={"course_id": course["id"], "title": name}, files=files)).json()["id"])
+    await run_original(uuid.UUID(ids[0]))
+    detail = (await authed.get(f"/api/lectures/{ids[0]}")).json()
+    assert detail["title"] == "first" and detail["language"] == "de"
+    assert [l["title"] for l in (await authed.get(f"/api/courses/{course['id']}/lectures")).json()] == ["second", "first"]

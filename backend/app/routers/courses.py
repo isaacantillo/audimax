@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import storage
 from app.auth import current_user
 from app.db import get_session
-from app.models import Chunk, Course, Lecture, User
+from app.models import Course, Lecture, User
 from app.routers.common import owned_course
 from app.schemas.courses import CourseCreate, CourseSummary
 from app.schemas.enums import IDLE_STATUSES, LectureStatus
@@ -65,12 +65,9 @@ async def delete_course(course_id: uuid.UUID, user: User = Depends(current_user)
 async def list_lectures(course_id: uuid.UUID, user: User = Depends(current_user), db: AsyncSession = Depends(get_session)):
     await owned_course(db, course_id, user)
     lectures = (await db.execute(
-        select(Lecture).where(Lecture.course_id == course_id).order_by(Lecture.date, Lecture.created_at)
+        select(Lecture).where(Lecture.course_id == course_id).order_by(Lecture.date.desc(), Lecture.created_at.desc())
     )).scalars()
     lectures = list(lectures)
-    with_english = set((await db.execute(
-        select(Chunk.lecture_id).where(Chunk.lecture_id.in_([l.id for l in lectures]), Chunk.status == "done").distinct()
-    )).scalars())
     return [
         LectureSummary(
             id=l.id,
@@ -79,7 +76,7 @@ async def list_lectures(course_id: uuid.UUID, user: User = Depends(current_user)
             status=LectureStatus(l.status),
             duration_seconds=int(l.duration),
             date=l.date,
-            has_english=l.id in with_english,
+            language=l.language,
         )
         for l in lectures
     ]

@@ -2,7 +2,7 @@
 queue task that defers the next stage; tests call them directly.
 
 Every stage is idempotent: it looks at what already exists in the DB and only does what's missing,
-so a retry or a chunk rerun redoes only the affected part. A DB session is never held open across
+so a retry redoes only what is missing. A DB session is never held open across
 an AI call."""
 
 import asyncio
@@ -16,22 +16,14 @@ from sqlalchemy import delete, select, update
 
 from app import storage
 from app.db import SessionLocal
-from app.models import (
-    Chunk,
-    GlossaryTerm,
-    Lecture,
-    LecturePart,
-    Paragraph,
-)
-from app.models import (
-    Unit as UnitRow,
-)
-from app.services import english_lecture as el
+from app.models import Lecture, LecturePart
+from app.models import Unit as UnitRow
+from app.services import language
+from app.services import stream
 from app.services import summary as summary_service
-from app.services.transcription import Unit, atranscribe, atranslate, build_units
+from app.services.transcription import atranscribe, atranslate, build_units
 
 log = logging.getLogger("audimax.pipeline")
-CONCURRENCY = 4
 
 
 def stage(fn):
@@ -60,26 +52,28 @@ async def set_status(lecture_id: uuid.UUID, status: str) -> None:
         await db.commit()
 
 
-async def _gather(coros):
-    sem = asyncio.Semaphore(CONCURRENCY)
-
-    async def run(coro):
-        async with sem:
-            return await coro
-
-    return await asyncio.gather(*(run(c) for c in coros))
-
 
 async def _units(lecture_id: uuid.UUID) -> list[UnitRow]:
     async with SessionLocal() as db:
         return list((await db.execute(select(UnitRow).where(UnitRow.lecture_id == lecture_id).order_by(UnitRow.n))).scalars())
 
 
-def _as_units(rows: list[UnitRow]) -> list[Unit]:
-    return [Unit(r.n, r.start, r.end, r.text_de) for r in rows]
 
+# ---------- original lecture: [import ->] transcribe -> translate -> summarize ----------
 
-# ---------- original lecture: transcribe -> translate -> summarize ----------
+@stage
+async def run_import(lecture_id: uuid.UUID, url: str) -> None:
+    """Fetch the audio of a linked stream into the lecture's single part (skipped if already there)."""
+    await set_status(lecture_id, "downloading")
+    async with SessionLocal() as db:
+        part = (await db.execute(select(LecturePart).where(LecturePart.lecture_id == lecture_id, LecturePart.n == 0))).scalar_one()
+    if not await asyncio.to_thread(storage.exists, part.audio_key):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / part.filename
+            await asyncio.to_thread(stream.download_audio, url, path)
+            await asyncio.to_thread(storage.put_file, part.audio_key, path)
+    await set_status(lecture_id, "uploaded")
+
 
 @stage
 async def run_transcribe(lecture_id: uuid.UUID) -> None:
@@ -127,8 +121,11 @@ async def run_translate(lecture_id: uuid.UUID) -> None:
     units = build_units(raw)
     if not units:
         raise RuntimeError("the transcript is empty: nothing was recognised in the recording")
-    translations = await atranslate([u.text for u in units])
+    lang = language.detect(" ".join(u.text for u in units), (raw[0]["transcript"] or {}).get("language"))
+    # An English lecture needs no translation: only its transcript is kept.
+    translations = [None] * len(units) if lang == "en" else await atranslate([u.text for u in units])
     async with SessionLocal() as db:
+        await db.execute(update(Lecture).where(Lecture.id == lecture_id).values(language=lang))
         await db.execute(delete(UnitRow).where(UnitRow.lecture_id == lecture_id))
         db.add_all(
             UnitRow(lecture_id=lecture_id, n=u.n, start=u.start, end=u.end, text_de=u.text, text_en=t)
@@ -139,113 +136,18 @@ async def run_translate(lecture_id: uuid.UUID) -> None:
 
 @stage
 async def run_summary(lecture_id: uuid.UUID) -> None:
-    """Study summary from the English translation. After this the lecture is `ready`."""
+    """Study summary from the English text (translation, or the transcript of an English lecture), and a
+    title written from it if the user gave none. After this the lecture is `ready`."""
     await set_status(lecture_id, "summarizing")
     rows = await _units(lecture_id)
     async with SessionLocal() as db:
         lecture = await db.get(Lecture, lecture_id)
         assert lecture is not None
-        title = lecture.title
-    summary = await summary_service.summarize(title, " ".join(r.text_en or r.text_de for r in rows))
+        title, title_auto, lang = lecture.title, lecture.title_auto, lecture.language or "de"
+    summary = await summary_service.summarize(title, " ".join(r.text_en or r.text_de for r in rows), lang)
+    values = {"summary": summary, "status": "ready", "error": None}
+    if title_auto:
+        values |= {"title": await summary_service.title(summary) or title, "title_auto": False}
     async with SessionLocal() as db:
-        await db.execute(update(Lecture).where(Lecture.id == lecture_id).values(summary=summary, status="ready", error=None))
-        await db.commit()
-
-
-# ---------- English re-performed lecture ----------
-
-@stage
-async def run_english_plan(lecture_id: uuid.UUID) -> None:
-    """Split into topics, list what each contains, pick the lecture's German key terms."""
-    await set_status(lecture_id, "chunking")
-    rows = await _units(lecture_id)
-    units = _as_units(rows)
-    planned = await el.plan_chunks(units)
-
-    async def checklist(c: el.PlannedChunk) -> el.Checklist:
-        return await el.extract_checklist(units[c.first_unit : c.last_unit + 1])
-
-    checklists = await _gather(checklist(c) for c in planned)
-    glossary = await el.build_glossary(list(checklists))
-    texts = [" ".join(u.text for u in units[c.first_unit : c.last_unit + 1]) for c in planned]
-    introduce = el.introductions(glossary, texts)
-
-    async with SessionLocal() as db:
-        await db.execute(delete(Chunk).where(Chunk.lecture_id == lecture_id))  # cascades to paragraphs
-        await db.execute(delete(GlossaryTerm).where(GlossaryTerm.lecture_id == lecture_id))
-        db.add_all(GlossaryTerm(lecture_id=lecture_id, german=t.german, english=t.english) for t in glossary.terms)
-        for c, cl, intro in zip(planned, checklists, introduce, strict=True):
-            db.add(
-                Chunk(
-                    lecture_id=lecture_id,
-                    n=c.n,
-                    title=c.title,
-                    first_unit=c.first_unit,
-                    last_unit=c.last_unit,
-                    start=units[c.first_unit].start,
-                    end=units[c.last_unit].end,
-                    checklist=[i.model_dump() for i in cl.items],
-                    introduce=intro,
-                    # Nothing worth keeping (throwaway logistics only): left out of the audio.
-                    status="pending" if cl.items else "skipped",
-                    verified=not cl.items,
-                )
-            )
-        await db.commit()
-
-
-@stage
-async def run_english_write(lecture_id: uuid.UUID) -> None:
-    """Write (and verify) every chunk that has no finished script yet."""
-    await set_status(lecture_id, "scripting")
-    rows = await _units(lecture_id)
-    units = _as_units(rows)
-    async with SessionLocal() as db:
-        lecture = await db.get(Lecture, lecture_id)
-        assert lecture is not None
-        name = lecture.title
-        chunks = list((await db.execute(select(Chunk).where(Chunk.lecture_id == lecture_id).order_by(Chunk.n))).scalars())
-        snapshot = [
-            dict(id=c.id, n=c.n, title=c.title, first=c.first_unit, last=c.last_unit, status=c.status,
-                 checklist=el.Checklist(items=c.checklist or []), introduce=c.introduce or [])
-            for c in chunks
-        ]
-
-    async def write(c: dict) -> None:
-        previous = snapshot[c["n"] - 1]["title"] if c["n"] > 0 else None
-        written = await el.write_chunk(
-            lecture=name,
-            title=c["title"],
-            previous_title=previous,
-            is_last=c["n"] == len(snapshot) - 1,
-            checklist=c["checklist"],
-            introduce=c["introduce"],
-            units=units[c["first"] : c["last"] + 1],
-        )
-        async with SessionLocal() as db:
-            await db.execute(delete(Paragraph).where(Paragraph.chunk_id == c["id"]))
-            db.add_all(
-                Paragraph(lecture_id=lecture_id, chunk_id=c["id"], chunk_n=c["n"], n=i, text=p.text,
-                          first_unit=p.first_unit, last_unit=p.last_unit)
-                for i, p in enumerate(written.paragraphs)
-            )
-            await db.execute(
-                update(Chunk).where(Chunk.id == c["id"]).values(
-                    status="done", verified=written.verified, attempts=written.attempts, verdict=written.verdict
-                )
-            )
-            await db.commit()
-
-    await _gather(write(c) for c in snapshot if c["status"] == "pending")
-    await set_status(lecture_id, "english_ready")
-
-
-async def reset_chunk(lecture_id: uuid.UUID, n: int) -> None:
-    """Make one chunk be rewritten on the next english_write run."""
-    async with SessionLocal() as db:
-        chunk = (await db.execute(select(Chunk).where(Chunk.lecture_id == lecture_id, Chunk.n == n))).scalar_one()
-        if not chunk.checklist:
-            raise ValueError("this chunk was skipped: it has nothing to rewrite")
-        await db.execute(delete(Paragraph).where(Paragraph.chunk_id == chunk.id))
-        chunk.status, chunk.verified, chunk.attempts, chunk.verdict = "pending", False, 0, None
+        await db.execute(update(Lecture).where(Lecture.id == lecture_id).values(**values))
         await db.commit()
