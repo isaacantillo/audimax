@@ -24,6 +24,7 @@ SUPPORTED_UPLOAD_SUFFIXES = {".wav", ".mp3", ".flac", ".ogg"}
 DEEPL_BATCH = 150  # units per request, well under DeepL's 128 KiB limit
 LLM_BATCH = 80  # sentences per request: small enough that the model returns every id
 LLM_CONCURRENCY = 4
+CHUNK_SECONDS = 600  # longest piece sent to the transcription provider in one request
 
 
 def to_supported_audio(path: Path, workdir: Path) -> Path:
@@ -39,23 +40,87 @@ def to_supported_audio(path: Path, workdir: Path) -> Path:
 
 
 def transcribe_file(path: Path) -> dict[str, Any]:
-    """Blocking: provider call with word + segment timestamps. Returns the raw result as a dict."""
+    """Blocking: provider call with word + segment timestamps. Returns the raw result as a dict.
+
+    Long recordings are sent in CHUNK_SECONDS pieces: a single ~80 min upload times out at the
+    provider (OpenRouter answers 524), short pieces come back in seconds."""
     if settings.ai_stub:
         return stub.transcript(path)
     client = OpenAI(
         base_url=settings.openrouter_base_url, api_key=settings.openrouter_api_key, timeout=1800, max_retries=2
     )
     with tempfile.TemporaryDirectory() as tmp:
-        audio = to_supported_audio(path, Path(tmp))
-        with audio.open("rb") as f:
-            result = client.audio.transcriptions.create(
-                model=settings.transcribe_model,
-                file=f,
-                response_format="verbose_json",
-                # Segments alone can span minutes; words give sentence-level timing.
-                timestamp_granularities=["word", "segment"],
-            )
-    return result.model_dump()
+        workdir = Path(tmp)
+        if probe_duration(path) <= CHUNK_SECONDS + 60:
+            return _transcribe_one(client, to_supported_audio(path, workdir))
+        chunks = split_audio(path, workdir)
+        return merge_transcripts([(start, _transcribe_one(client, chunk)) for start, chunk in chunks])
+
+
+def _transcribe_one(client: OpenAI, audio: Path) -> dict[str, Any]:
+    with audio.open("rb") as f:
+        result = client.audio.transcriptions.create(
+            model=settings.transcribe_model,
+            file=f,
+            response_format="verbose_json",
+            # Segments alone can span minutes; words give sentence-level timing.
+            timestamp_granularities=["word", "segment"],
+        )
+    data = result.model_dump()
+    check_transcript(data)
+    return data
+
+
+def probe_duration(path: Path) -> float:
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    return float(out)
+
+
+def split_audio(path: Path, workdir: Path) -> list[tuple[float, Path]]:
+    """Cut into mono 16 kHz mp3 pieces of CHUNK_SECONDS. Returns [(start seconds, file)] in order."""
+    duration = probe_duration(path)
+    chunks = []
+    start = 0.0
+    while start < duration:
+        out = workdir / f"chunk{len(chunks):03d}.mp3"
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-ss", str(start), "-t", str(CHUNK_SECONDS), "-i", str(path),
+             "-ac", "1", "-ar", "16000", str(out)],
+            check=True,
+        )
+        chunks.append((start, out))
+        start += CHUNK_SECONDS
+    return chunks
+
+
+def merge_transcripts(pieces: list[tuple[float, dict[str, Any]]]) -> dict[str, Any]:
+    """Join chunk transcripts onto one timeline, shifting their timestamps by each chunk's start."""
+
+    def shifted(items, offset):
+        return [{**i, "start": i["start"] + offset, "end": i["end"] + offset} for i in items or []]
+
+    last_start, last = pieces[-1]
+    return {
+        "language": pieces[0][1].get("language"),
+        "duration": last_start + float(last.get("duration") or 0),
+        "text": " ".join((d.get("text") or "").strip() for _, d in pieces).strip(),
+        "words": [w for start, d in pieces for w in shifted(d.get("words"), start)],
+        "segments": [s for start, d in pieces for s in shifted(d.get("segments"), start)],
+    }
+
+
+def check_transcript(data: dict[str, Any]) -> None:
+    """OpenRouter can answer 200 with an error body (e.g. a provider 524 timeout) instead of a
+    transcript. Raise so the stage fails and the queue retries, rather than storing the error."""
+    if data.get("error") and not (data.get("text") or data.get("words") or data.get("segments")):
+        err = data["error"]
+        msg = err.get("message") if isinstance(err, dict) else str(err)
+        raise RuntimeError(f"transcription provider error: {msg}")
 
 
 @dataclass

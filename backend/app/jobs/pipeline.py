@@ -82,7 +82,8 @@ async def run_transcribe(lecture_id: uuid.UUID) -> None:
         parts = list((await db.execute(select(LecturePart).where(LecturePart.lecture_id == lecture_id).order_by(LecturePart.n))).scalars())
 
     async def one(part: LecturePart) -> None:
-        if part.transcript is not None:
+        # A stored provider error (from before errors were raised) counts as not transcribed.
+        if part.transcript is not None and not part.transcript.get("error"):
             return
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / part.filename
