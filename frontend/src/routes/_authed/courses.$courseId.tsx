@@ -11,8 +11,9 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { UploadCard } from '@/components/upload-card'
 import { LANGUAGE_LABEL, fmt, isBusy } from '@/lib/format'
-import { importLecture, uploadLecture } from '@/lib/upload'
+import { importLecture } from '@/lib/upload'
 
 export const Route = createFileRoute('/_authed/courses/$courseId')({ component: CoursePage })
 
@@ -32,26 +33,6 @@ function CoursePage() {
   const { data: lectures, isPending } = useQuery({
     ...listLecturesOptions({ path: { course_id: courseId } }),
     refetchInterval: (q) => (q.state.data?.some((l) => isBusy(l.status)) ? 3000 : false),
-  })
-  const [title, setTitle] = useState('')
-  const [files, setFiles] = useState<File[]>([])
-  const [picker, setPicker] = useState(0) // bump to clear the file input
-  // Start in natural filename order (SE1_L1_2 before SE1_L1_10); the arrows change it.
-  const pick = (list: File[]) => setFiles([...list].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })))
-  const move = (i: number, by: number) =>
-    setFiles((f) => {
-      const next = [...f]
-      ;[next[i], next[i + by]] = [next[i + by], next[i]]
-      return next
-    })
-  const upload = useMutation({
-    mutationFn: () => uploadLecture({ courseId, title, files }),
-    onSuccess: () => {
-      setTitle('')
-      setFiles([])
-      setPicker((n) => n + 1)
-      void queryClient.invalidateQueries()
-    },
   })
   const [linkTitle, setLinkTitle] = useState('')
   const [url, setUrl] = useState('')
@@ -77,45 +58,7 @@ function CoursePage() {
       </div>
 
       <div className="grid gap-3 md:grid-cols-2">
-        <Card>
-          <form
-            className="flex h-full flex-col gap-3 px-4"
-            onSubmit={(e) => {
-              e.preventDefault()
-              upload.mutate()
-            }}
-          >
-            <h2 className="font-semibold">Upload a recording</h2>
-            <Input placeholder="Title (optional: written from the content)" value={title} onChange={(e) => setTitle(e.target.value)} />
-            <Input key={picker} type="file" multiple accept="audio/*,video/mp4,video/webm,.m4a,.mp3,.wav,.flac,.ogg,.aac,.mp4,.webm,.qta" onChange={(e) => pick(Array.from(e.target.files ?? []))} />
-            {files.length > 1 && (
-              <ol className="divide-y rounded-md border text-sm">
-                {files.map((f, i) => (
-                  <li key={`${f.name}-${f.size}-${f.lastModified}`} className="flex items-center gap-2 px-2 py-1">
-                    <span className="w-5 text-right text-muted-foreground">{i + 1}.</span>
-                    <span className="min-w-0 flex-1 truncate">{f.name}</span>
-                    <Button type="button" variant="ghost" size="sm" aria-label={`Move ${f.name} up`} disabled={i === 0} onClick={() => move(i, -1)}>
-                      ↑
-                    </Button>
-                    <Button type="button" variant="ghost" size="sm" aria-label={`Move ${f.name} down`} disabled={i === files.length - 1} onClick={() => move(i, 1)}>
-                      ↓
-                    </Button>
-                    <Button type="button" variant="ghost" size="sm" aria-label={`Remove ${f.name}`} onClick={() => setFiles((all) => all.filter((_, j) => j !== i))}>
-                      ✕
-                    </Button>
-                  </li>
-                ))}
-              </ol>
-            )}
-            <p className="text-xs text-muted-foreground">
-              Audio or video. Several files of one lecture are joined into one, top to bottom: use the arrows to change the order.
-            </p>
-            {upload.isError && <p className="text-sm text-destructive">{upload.error.message}</p>}
-            <Button type="submit" className="mt-auto self-start" disabled={files.length === 0 || upload.isPending}>
-              {upload.isPending ? 'Uploading…' : `Upload${files.length > 1 ? ` ${files.length} files` : ''}`}
-            </Button>
-          </form>
-        </Card>
+        <UploadCard courseId={courseId} />
         <Card>
           <form
             className="flex h-full flex-col gap-3 px-4"
