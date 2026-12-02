@@ -21,12 +21,12 @@ from app.schemas import lectures as s
 from app.schemas.enums import LectureStatus
 from app.schemas.lectures import Lecture as LectureRef
 from app.schemas.lectures import LectureSummary
-from app.services import stream
+from app.services import quicktime, stream
 from app.services.export import Line, TranscriptVersion, transcript_text
 
 router = APIRouter(tags=["lectures"])
 
-AUDIO_SUFFIXES = {".m4a", ".mp3", ".wav", ".flac", ".ogg", ".aac", ".mp4", ".webm", ".opus"}
+AUDIO_SUFFIXES = {".m4a", ".mp3", ".wav", ".flac", ".ogg", ".aac", ".mp4", ".webm", ".opus", ".qta"}
 
 
 def _safe(name: str) -> str:
@@ -57,12 +57,21 @@ async def create_lecture(
     await db.flush()
     for n, upload in enumerate(ordered):
         filename = _safe(upload.filename or f"part{n}")
-        key = f"lectures/{lecture.id}/parts/{n}-{filename}"
-        with tempfile.NamedTemporaryFile(suffix=Path(filename).suffix) as tmp:
-            while chunk := await upload.read(1024 * 1024):
-                tmp.write(chunk)
-            tmp.flush()
-            storage.put_file(key, Path(tmp.name))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / f"upload{Path(filename).suffix}"
+            with path.open("wb") as out:
+                while chunk := await upload.read(1024 * 1024):
+                    out.write(chunk)
+            if path.suffix.lower() == ".qta":
+                converted = Path(tmp) / "converted.m4a"
+                try:
+                    await asyncio.to_thread(quicktime.to_m4a, path, converted)
+                except quicktime.BadAudio as exc:
+                    storage.delete_prefix(f"lectures/{lecture.id}/")  # files stored before this one
+                    raise HTTPException(422, f"Can't read {upload.filename}: {exc}") from exc
+                path, filename = converted, f"{Path(filename).stem}.m4a"
+            key = f"lectures/{lecture.id}/parts/{n}-{filename}"
+            storage.put_file(key, path)
         db.add(LecturePart(lecture_id=lecture.id, n=n, filename=filename, audio_key=key))
     await db.commit()
     await tasks.defer(tasks.transcribe_lecture, str(lecture.id))

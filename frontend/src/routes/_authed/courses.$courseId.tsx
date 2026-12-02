@@ -87,7 +87,7 @@ function CoursePage() {
           >
             <h2 className="font-semibold">Upload a recording</h2>
             <Input placeholder="Title (optional: written from the content)" value={title} onChange={(e) => setTitle(e.target.value)} />
-            <Input key={picker} type="file" multiple accept="audio/*,video/mp4,video/webm,.m4a,.mp3,.wav,.flac,.ogg,.aac,.mp4,.webm" onChange={(e) => pick(Array.from(e.target.files ?? []))} />
+            <Input key={picker} type="file" multiple accept="audio/*,video/mp4,video/webm,.m4a,.mp3,.wav,.flac,.ogg,.aac,.mp4,.webm,.qta" onChange={(e) => pick(Array.from(e.target.files ?? []))} />
             {files.length > 1 && (
               <ol className="divide-y rounded-md border text-sm">
                 {files.map((f, i) => (

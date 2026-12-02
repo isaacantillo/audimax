@@ -19,7 +19,7 @@ This is the same `docker-compose.yml` the server runs, with `docker-compose.over
 
 ### What happens to an upload
 
-`uploaded → transcribing → transcribed → translating → summarizing → ready`. The spoken language (German or English) is detected from the transcript; an English lecture skips the translation, and its download offers only the English original. Watch it on the **Activity** page; failed steps show the reason and can be retried. A lecture recorded in several files (`SE1_L1_1.m4a`, `SE1_L1_2.m4a`) is uploaded together and treated as one lecture, joined in the order you arrange the files in the upload form.
+`uploaded → transcribing → transcribed → translating → summarizing → ready`. The spoken language (German or English) is detected from the transcript; an English lecture skips the translation, and its download offers only the English original. Watch it on the **Activity** page; failed steps show the reason and can be retried. A lecture recorded in several files (`SE1_L1_1.m4a`, `SE1_L1_2.m4a`) is uploaded together and treated as one lecture, joined in the order you arrange the files in the upload form. Apple Voice Memos in QuickTime audio (`.qta`) are converted to `.m4a` on upload, so they play in every browser.
 
 ### Import from a link (m3u8)
 

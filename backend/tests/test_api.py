@@ -1,7 +1,9 @@
+import subprocess
 import uuid
 
 import pytest
 
+from app import storage
 from app.db import SessionLocal
 from app.jobs import pipeline as p
 from app.jobs import tasks
@@ -77,6 +79,39 @@ async def test_upload_validation(authed, deferred):
     r = await authed.post("/api/lectures", data={"course_id": "00000000-0000-0000-0000-000000000000"}, files=[("files", ("a.mp3", b"x", "audio/mpeg"))])
     assert r.status_code == 404
     assert deferred == []
+
+
+async def test_qta_voice_memo_is_stored_as_m4a(authed, tmp_path, deferred):
+    """Like a spatial Voice Memo: the first track is in a codec ffmpeg doesn't know, the second is AAC."""
+    course = (await authed.post("/api/courses", json={"name": "SE1"})).json()
+    mov = tmp_path / "memo.mov"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=duration=30", "-map", "0:a", "-map", "0:a",
+         "-c:a:0", "alac", "-c:a:1", "aac", str(mov)],
+        check=True,
+    )
+    memo = mov.read_bytes().replace(b"alac", b"apac")
+    r = await authed.post("/api/lectures", data={"course_id": course["id"]}, files=[("files", ("New Recording.QTA", memo, "application/octet-stream"))])
+    assert r.status_code == 201, r.text
+    lecture_id = r.json()["id"]
+    key = f"lectures/{lecture_id}/parts/0-New_Recording.m4a"
+    codecs = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", str(storage.local_path(key))],
+        capture_output=True, text=True, check=True,
+    ).stdout.split()
+    assert codecs == ["aac"]
+
+    await run_original(uuid.UUID(lecture_id))
+    detail = (await authed.get(f"/api/lectures/{lecture_id}")).json()
+    assert detail["status"] == "ready" and detail["parts"][0]["filename"] == "New_Recording.m4a"
+    assert detail["duration_seconds"] == pytest.approx(30, abs=1)
+
+
+async def test_broken_qta_is_rejected(authed, deferred):
+    course = (await authed.post("/api/courses", json={"name": "SE1"})).json()
+    r = await authed.post("/api/lectures", data={"course_id": course["id"]}, files=[("files", ("a.qta", b"not audio", "audio/quicktime"))])
+    assert r.status_code == 422 and "a.qta" in r.json()["detail"]
+    assert deferred == [] and (await authed.get(f"/api/courses/{course['id']}/lectures")).json() == []
 
 
 async def test_search_finds_words_in_transcripts_and_translations(authed, lecture_id):
